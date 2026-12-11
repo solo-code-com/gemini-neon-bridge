@@ -159,7 +159,11 @@ mcp-server\.venv\Scripts\python.exe mcp-server\manage_roots.py remove docs
 
 Hoặc click `Roots.bat` (có hộp thoại chọn thư mục). Server tự nạp lại
 `mcp-server/roots.json` khi file đổi. Điều kiện: đường dẫn tuyệt đối, thư mục
-tồn tại, không phải gốc ổ đĩa, alias `[a-z][a-z0-9_-]*`.
+tồn tại, không phải gốc ổ đĩa, alias `[a-z][a-z0-9_-]*`. `validate_root_path`
+còn từ chối `Path.home()`, Desktop/Documents/Downloads/Pictures/Music/Videos,
+`.ssh/.aws/.cloudflared/.config/.local`, `Windows`, `Program Files*`,
+`ProgramData` (hoặc `/etc`, `/usr`, `/var`) và bất kỳ đường dẫn là cha/con của
+`mcp-server/` hay `runtime_data/`.
 
 ---
 
@@ -260,15 +264,23 @@ Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy �
   là `submit_task_spec` (`readOnlyHint: false`) chỉ ghi file `.md` vào
   `runtime_data/inbox/`; không có tool sửa code, xoá hay chạy lệnh.
 - Chặn đường dẫn thoát khỏi root (`..`, absolute), chặn file nhạy cảm
-  (`.env`, `.secret_key`, `.oauth_state*`, `id_rsa`, `credentials.json`…), so
-  sánh **không phân biệt hoa/thường**.
+  (`.env.*`, `.secret_key`, `.oauth_state*`, `id_rsa`, `.npmrc`, `.netrc`,
+  `.git-credentials`, `*.tfstate`, `*.kdbx`…), so sánh **không phân biệt
+  hoa/thường**, và **không đọc được `runtime_data/`** (token/turns/ledger/log/inbox).
 - Chặn canonical path của OAuth state kể cả khi đổi tên qua
-  `MCP_OAUTH_STATE_FILE`.
+  `MCP_OAUTH_STATE_FILE`; `MCP_AUTH_MODE=oauth` mà provider lỗi thì server dừng
+  (fail-closed), không hạ cấp về `path`.
 - `git_audit` kiểm tra `git diff --name-only -z` trước khi xuất diff, từ chối
-  nếu chạm file bị chặn hoặc dùng magic pathspec (`:...`).
-- `find_files` kiểm tra lại blocklist sau khi resolve symlink.
-- Dashboard chỉ nghe `127.0.0.1`, token theo phiên, chặn `Host`/`Origin` lạ.
-- Prompt packer escape XML cho task, git output và toàn bộ ledger.
+  nếu chạm file bị chặn hoặc dùng magic pathspec (`:...`); mọi lệnh git tắt
+  `fsmonitor`/`ext-diff`/`pager`.
+- `find_files` và `list_dir` kiểm tra lại blocklist sau khi resolve symlink.
+- Dashboard chỉ nghe `127.0.0.1`; `?token=` được đổi thành `302 /` + cookie
+  `HttpOnly; SameSite=Strict`; HTML có CSP + `X-Frame-Options: DENY`; POST cần
+  token hoặc Origin loopback; export handoff kiểm `realpath` nằm trong `cwd`.
+- Prompt packer escape XML cho task, git output, ledger; nội dung handoff được
+  bọc cảnh báo untrusted.
+- `Start-MCP.bat` khoá ACL NTFS cho state/token/secret và truyền tunnel token
+  qua biến môi trường thay vì argv.
 
 Chi tiết: [SECURITY.md](SECURITY.md).
 
