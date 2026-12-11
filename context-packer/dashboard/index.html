@@ -114,6 +114,19 @@
     background: #1a1f27; border: 1px solid var(--line); color: var(--muted); font-size: 12px;
   }
   a { color: var(--accent); }
+  .hero-status { font-size: 18px; font-weight: 600; letter-spacing: .2px; }
+  .hero-status.ok { color: var(--ok); }
+  .hero-status.warn { color: var(--warn); }
+  .hero-status.bad { color: var(--bad); }
+  details > summary {
+    cursor: pointer; padding: 11px 14px; font-size: 12px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
+    list-style: none;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: '▸ '; }
+  details[open] > summary::before { content: '▾ '; }
+  details[open] > summary { border-bottom: 1px solid var(--line); }
   .inbox-actions { white-space: nowrap; }
   .inbox-actions button { padding: 3px 8px; font-size: 11.5px; margin-right: 4px; }
   @media (min-width: 960px) {
@@ -127,120 +140,134 @@
 </head>
 <body>
 <header>
-  <h1>MCP Dashboard</h1>
+  <h1>Kết nối máy tính với Gemini</h1>
   <span class="muted mono" id="hostLabel"></span>
   <div class="pills">
-    <span class="pill"><span class="dot" id="dotServer"></span>MCP server</span>
-    <span class="pill"><span class="dot" id="dotTunnel"></span>Tunnel</span>
-    <span class="pill"><span class="dot" id="dotMeta"></span>Public 200</span>
-    <span class="pill"><span class="dot" id="dotAuth"></span>Connector</span>
+    <span class="pill" title="Tiến trình đọc mã nguồn trên máy"><span class="dot" id="dotServer"></span>Dịch vụ máy</span>
+    <span class="pill" title="Đường Cloudflare đưa Gemini tới máy bạn"><span class="dot" id="dotTunnel"></span>Đường truyền</span>
+    <span class="pill" title="Gemini truy cập được địa chỉ kết nối"><span class="dot" id="dotMeta"></span>Sẵn sàng</span>
+    <span class="pill" title="Gemini đã được cấp quyền đọc"><span class="dot" id="dotAuth"></span>Đã nối Gemini</span>
   </div>
   <button class="ghost" id="refresh">Làm mới</button>
 </header>
 
 <nav class="tabs">
-  <button class="tab-btn active" data-tab="mcp">Quản trị MCP</button>
-  <button class="tab-btn" data-tab="packer">Context Packer</button>
-  <button class="tab-btn" data-tab="inbox">Inbox <span id="inboxBadge" class="badge hidden"></span></button>
+  <button class="tab-btn active" data-tab="mcp">1. Kết nối &amp; Thư mục</button>
+  <button class="tab-btn" data-tab="packer">2. Gửi yêu cầu cho Gemini</button>
+  <button class="tab-btn" data-tab="inbox">3. Hộp thư việc <span id="inboxBadge" class="badge hidden"></span></button>
 </nav>
 
 <main>
   <div id="tab-mcp" class="tab-panel">
-    <div class="banner">
-      Chỉ chạy trên <code>127.0.0.1</code>. Không mở port này qua Cloudflare Tunnel.
-      Token phiên nằm trong <code>runtime_data/dashboard_token</code> và tab này.
-    </div>
-
-    <section>
-      <h2>Điều khiển</h2>
+    <section class="hero">
       <div class="body">
-        <div class="row">
-          <button class="primary" data-action="start">Start MCP</button>
-          <button class="danger" data-action="stop">Stop MCP</button>
+        <div class="hero-status" id="heroStatus">Đang kiểm tra kết nối…</div>
+        <div class="muted" id="heroHint" style="margin-top:6px"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" data-action="start">Bật kết nối</button>
+          <button class="danger" data-action="stop">Tắt kết nối</button>
+          <button id="copyMcpUrl">Copy địa chỉ kết nối</button>
           <span class="muted" id="actionMsg"></span>
+        </div>
+        <div class="muted" style="margin-top:10px; font-size:12px">
+          Dán địa chỉ vào Gemini → Tuỳ chỉnh → Trình kết nối → + Tuỳ chỉnh.
         </div>
       </div>
     </section>
 
     <section>
-      <h2>Trạng thái</h2>
-      <div class="body grid" id="statusGrid"></div>
+      <details>
+        <summary>Chi tiết kỹ thuật (cổng, mạng, số phiên)</summary>
+        <div class="body grid" id="statusGrid"></div>
+      </details>
     </section>
 
     <section>
-      <h2>Thư mục được đọc</h2>
+      <h2>Thư mục Gemini được phép xem</h2>
       <div class="body">
         <table id="rootsTable">
-          <thead><tr><th>Alias</th><th>Đường dẫn</th><th>Trạng thái</th><th></th></tr></thead>
+          <thead><tr><th>Tên gợi nhớ</th><th>Đường dẫn</th><th>Trạng thái</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
         <div class="row" style="margin-top:12px">
-          <input id="rootAlias" placeholder="alias (vd docs)" size="14" />
-          <input id="rootPath" placeholder="D:\Tailieu" size="42" />
-          <button id="browseRoot">Browse…</button>
+          <input id="rootAlias" placeholder="vd: tai-lieu" size="14" />
+          <button id="browseRoot">Chọn thư mục…</button>
+          <input id="rootPath" placeholder="Chọn thư mục trên máy…" size="42" />
           <button class="primary" id="addRoot">Thêm</button>
-          <span class="muted">Chọn thư mục bằng hộp thoại: chạy <code>Roots.bat</code></span>
         </div>
         <div class="muted" id="rootMsg" style="margin-top:8px"></div>
       </div>
     </section>
 
     <section>
-      <h2>Log gần nhất</h2>
-      <div class="body">
-        <div class="row" style="margin-bottom:10px">
-          <select id="logLevel">
-            <option value="">Tất cả level</option>
-            <option value="info">info</option>
-            <option value="warn">warn</option>
-            <option value="error">error</option>
-          </select>
-          <input id="logEvent" placeholder="lọc event (vd packer.pack)" size="26" />
-          <button id="reloadLogs">Tải log</button>
-          <span class="muted mono" id="logFile"></span>
+      <details>
+        <summary>Nhật ký hoạt động (dành cho kỹ thuật)</summary>
+        <div class="body">
+          <div class="row" style="margin-bottom:10px">
+            <select id="logLevel">
+              <option value="">Tất cả level</option>
+              <option value="info">info</option>
+              <option value="warn">warn</option>
+              <option value="error">error</option>
+            </select>
+            <input id="logEvent" placeholder="lọc event (vd packer.pack)" size="26" />
+            <button id="reloadLogs">Tải log</button>
+            <span class="muted mono" id="logFile"></span>
+          </div>
+          <div id="logs"></div>
         </div>
-        <div id="logs"></div>
-      </div>
+      </details>
     </section>
+
+    <p class="muted" style="font-size:12px; padding:0 4px">Bảng điều khiển riêng tư, chỉ chạy trên máy của bạn.</p>
   </div>
 
   <div id="tab-packer" class="tab-panel hidden">
+    <div class="banner">
+      Bước 1: Chọn thư mục dự án → Bước 2: Nhập yêu cầu &amp; bấm <b>Tạo + Copy</b> → Bước 3: Dán (Ctrl+V) sang Gemini Web.
+    </div>
     <section>
       <h2>Chọn dự án</h2>
       <div class="body">
         <div class="row">
           <input id="packerCwd" list="cwdOptions" placeholder="F:\Project\MyApp" size="52" />
           <datalist id="cwdOptions"></datalist>
-          <button class="primary" id="loadPacker">Tải trạng thái</button>
-          <span class="tag" id="turnsBadge">0/6 lượt</span>
+          <button class="primary" id="loadPacker">Mở dự án</button>
+          <span class="tag" id="turnsBadge">Đang nhớ 0/6 lượt trao đổi</span>
         </div>
-        <div class="muted" style="margin-top:8px">git status --short</div>
-        <pre class="mono muted" id="packerGit" style="margin:6px 0 0; white-space:pre-wrap; max-height:140px; overflow:auto">(chưa tải)</pre>
-        <div class="muted mono" id="packerLedgerPath" style="margin-top:8px"></div>
+        <details style="margin-top:10px">
+          <summary class="muted">Thay đổi file gần đây trong dự án</summary>
+          <pre class="mono muted" id="packerGit" style="margin:8px 0 0; white-space:pre-wrap; max-height:140px; overflow:auto">(chưa tải)</pre>
+          <div class="muted mono" id="packerLedgerPath" style="margin-top:6px"></div>
+        </details>
       </div>
     </section>
 
     <section>
-      <h2>1. Đóng gói &amp; Copy prompt</h2>
+      <h2>1. Viết yêu cầu gửi Gemini</h2>
       <div class="body">
         <div class="row" style="margin-bottom:10px">
           <select id="packMode">
-            <option value="dialectic">dialectic</option>
-            <option value="plan">plan</option>
+            <option value="dialectic">Phản biện &amp; tìm lỗi</option>
+            <option value="plan">Lập kế hoạch triển khai</option>
           </select>
-          <button class="primary" id="packBtn">Đóng gói &amp; Copy</button>
-          <span class="muted">Prompt bắt đầu bằng <code>@Solo-Code-ReadLocal</code></span>
+          <button class="primary" id="packBtn">Tạo yêu cầu &amp; Copy</button>
+        </div>
+        <div class="muted" style="margin-bottom:10px; font-size:12px">
+          Tự động gắn <code>@Solo-Code-ReadLocal</code> để Gemini đọc trực tiếp dự án.
         </div>
         <div class="field">
-          <label for="packTask">Đề bài</label>
+          <label for="packTask">Yêu cầu của bạn</label>
           <textarea id="packTask" rows="5" maxlength="20000" placeholder="Rà soát kiến trúc tầng auth, chỉ ra lỗ hổng kèm file:line"></textarea>
           <div class="counter" id="taskCount">0 / 20.000</div>
         </div>
-        <div class="field">
-          <label for="packPreview">Prompt sẵn sàng dán</label>
-          <textarea id="packPreview" rows="10" readonly placeholder="Bấm Đóng gói để tạo prompt..."></textarea>
-        </div>
-        <div class="row">
+        <details id="packPreviewBox">
+          <summary class="muted">Xem trước nội dung đã đóng gói</summary>
+          <div class="field" style="margin-top:10px">
+            <textarea id="packPreview" rows="10" readonly placeholder="Bấm Tạo yêu cầu để tạo nội dung..."></textarea>
+          </div>
+        </details>
+        <div class="row" style="margin-top:10px">
           <button id="copyAgain">Copy lại</button>
           <span class="muted" id="packMsg"></span>
         </div>
@@ -248,34 +275,34 @@
     </section>
 
     <section>
-      <h2>2. Lưu phản hồi &amp; cập nhật Ledger</h2>
+      <h2>2. Lưu câu trả lời để Gemini nhớ ngữ cảnh lần sau (tuỳ chọn)</h2>
       <div class="body">
         <div class="row" style="margin-bottom:10px">
           <select id="recordRole">
-            <option value="web">web (Gemini)</option>
-            <option value="ide">ide (bạn)</option>
+            <option value="web">Câu trả lời từ Gemini</option>
+            <option value="ide">Ghi chú / kết quả từ máy</option>
           </select>
           <button id="pasteBtn">Dán từ Clipboard</button>
-          <button class="primary" id="recordBtn">Lưu lượt &amp; Cập nhật Ledger</button>
+          <button class="primary" id="recordBtn">Lưu vào trí nhớ phiên</button>
           <span class="muted" id="recordMsg"></span>
         </div>
         <div class="field">
-          <label for="recordText">Nội dung phản hồi</label>
-          <textarea id="recordText" rows="8" placeholder="Dán phản hồi của Gemini (có thể kèm khối <LEDGER_DELTA>)"></textarea>
+          <label for="recordText">Nội dung</label>
+          <textarea id="recordText" rows="8" placeholder="Dán câu trả lời bạn vừa copy từ Gemini vào đây…"></textarea>
         </div>
       </div>
     </section>
 
     <section>
-      <h2>3. Ledger &amp; Turns</h2>
+      <h2>3. Trí nhớ phiên làm việc</h2>
       <div class="body">
         <div class="grid" id="ledgerSummary"></div>
         <div class="row" style="margin-top:12px">
-          <button class="danger" id="resetLedger">Đặt lại Ledger</button>
+          <button class="danger" id="resetLedger">Xoá trí nhớ phiên này</button>
           <span class="muted" id="ledgerMsg"></span>
         </div>
         <details style="margin-top:14px">
-          <summary class="muted">JSON thô của ledger</summary>
+          <summary class="muted">Dữ liệu kỹ thuật (JSON)</summary>
           <pre class="mono" id="ledgerRaw">(chưa tải)</pre>
         </details>
         <h3 style="font-size:12px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:18px 0 8px">Lượt gần nhất</h3>
@@ -288,7 +315,7 @@
     <div class="banner">Quy trình: 1. Copy đề bài → 2. Dán cho AI local → 3. Bấm “Xong” để ẩn khỏi hàng chờ.</div>
     <div class="inbox-layout">
     <section>
-      <h2>Task Inbox</h2>
+      <h2>Hộp thư việc</h2>
       <div class="body">
         <div class="row">
           <select id="inboxFilter">
@@ -301,7 +328,7 @@
           <span class="muted" id="inboxMsg"></span>
         </div>
         <table id="inboxTable" style="margin-top:12px">
-          <thead><tr><th>Tiêu đề</th><th>Project</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+          <thead><tr><th>Tiêu đề</th><th>Dự án</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
           <tbody></tbody>
         </table>
         <div class="muted" id="inboxEmpty" style="margin-top:8px"></div>
@@ -313,12 +340,13 @@
       <div class="body">
         <div class="row" style="margin-bottom:10px">
           <button class="primary" id="inboxCopy">Copy đề bài</button>
-          <button id="inboxToPacker">Chuyển sang Context Packer</button>
+          <button id="inboxToPacker">Đem sang tạo yêu cầu mới</button>
           <button id="inboxToggle">Đánh dấu đã xong</button>
           <button class="danger" id="inboxDelete">Xoá</button>
           <span class="muted mono" id="inboxMeta"></span>
         </div>
-        <textarea id="inboxContent" rows="18" readonly placeholder="Chọn một đề bài ở danh sách phía trên…"></textarea>
+        <div class="muted" id="inboxHint" style="margin-bottom:8px">Chọn một việc ở danh sách bên trái để xem nội dung và thao tác.</div>
+        <textarea id="inboxContent" rows="18" readonly placeholder="Chọn một việc ở danh sách bên trái…"></textarea>
       </div>
     </section>
     </div>
@@ -417,6 +445,24 @@
     dot($('dotMeta'), meta.ok ? 'ok' : (meta.status ? 'warn' : 'bad'));
     dot($('dotAuth'), data.auth && data.auth.linked ? 'ok' : 'warn');
     $('hostLabel').textContent = mcp.publicHost || '(chưa cấu hình MCP_PUBLIC_HOST)';
+
+    const tunnelOk = Boolean(data.tunnel && data.tunnel.running);
+    const ready = Boolean(mcp.running && tunnelOk && meta.ok);
+    const status = $('heroStatus');
+    status.textContent = ready
+      ? 'Đã sẵn sàng kết nối với Gemini'
+      : 'Chưa sẵn sàng — hãy bấm "Bật kết nối"';
+    status.className = 'hero-status ' + (ready ? 'ok' : ((mcp.running || tunnelOk) ? 'warn' : 'bad'));
+
+    const missing = [];
+    if (!mcp.running) missing.push('dịch vụ đọc mã nguồn chưa chạy');
+    if (!tunnelOk) missing.push('đường truyền Cloudflare chưa mở');
+    if (!meta.ok) missing.push('địa chỉ kết nối chưa sẵn sàng');
+    $('heroHint').textContent = ready
+      ? (data.auth && data.auth.linked
+          ? 'Gemini đã được cấp quyền đọc dự án.'
+          : 'Gemini chưa được cấp quyền — thêm địa chỉ trong Tuỳ chỉnh → Trình kết nối.')
+      : `Còn thiếu: ${missing.join(', ') || 'kết nối'}.`;
   }
 
   function renderTab1(data) {
@@ -500,6 +546,13 @@
     }
   }
 
+  async function copyMcpUrl() {
+    const url = lastStatus && lastStatus.mcp && lastStatus.mcp.url;
+    if (!url) return toast('Chưa có địa chỉ kết nối — bật kết nối trước');
+    const ok = await copyText(url);
+    toast(ok ? `Đã copy: ${url}` : 'Không copy được — xem địa chỉ trong Chi tiết kỹ thuật');
+  }
+
   async function mutate(action) {
     $('actionMsg').textContent = 'đang gửi…';
     try {
@@ -550,7 +603,7 @@
   }
 
   function renderPacker(state) {
-    $('turnsBadge').textContent = `${(state.turns || []).length}/6 lượt`;
+    $('turnsBadge').textContent = `Đang nhớ ${(state.turns || []).length}/6 lượt trao đổi`;
     $('packerGit').textContent = state.gitStatus || '(clean)';
     $('packerLedgerPath').textContent = state.ledgerPath || '';
 
@@ -624,6 +677,7 @@
         body: JSON.stringify({ cwd, mode: $('packMode').value, task })
       });
       $('packPreview').value = res.prompt;
+      $('packPreviewBox').open = true;
       const copied = await copyText(res.prompt);
       $('packMsg').textContent = `${res.chars} ký tự` + (res.outFile ? ` · ${res.outFile}` : '');
       toast(copied ? 'Đã đóng gói và copy — dán (Ctrl+V) vào Gemini' : 'Đã đóng gói, nhưng chưa copy được (bấm Copy lại)');
@@ -758,6 +812,7 @@
     $('inboxCopy').disabled = !inboxSelected;
     $('inboxToPacker').disabled = !inboxSelected;
     $('inboxDelete').disabled = !inboxSelected;
+    $('inboxHint').classList.toggle('hidden', Boolean(inboxSelected));
   }
 
   async function fetchInbox() {
@@ -903,6 +958,7 @@
   });
 
   $('refresh').addEventListener('click', loadStatus);
+  $('copyMcpUrl').addEventListener('click', copyMcpUrl);
   $('addRoot').addEventListener('click', addRoot);
   $('browseRoot').addEventListener('click', browseRoot);
   $('reloadLogs').addEventListener('click', loadLogs);
