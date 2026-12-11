@@ -5,6 +5,48 @@ const crypto = require('crypto');
 const { spawn, execSync } = require('child_process');
 const { EXTENSION_DIR } = require('./paths');
 
+// Tran body cho HTTP server local: /result chi can vai chuc KB (markdown).
+// Khong co tran thi mot request lon co the treo/lam nghen Node.
+const MAX_LOCAL_BODY_BYTES = 1_000_000;
+
+/**
+ * Quyet dinh CORS cho HTTP server local.
+ *
+ * Request tu extension MV3 duoc phat ra tu service worker (extension/background.js),
+ * nen `Origin` la `chrome-extension://<id>` — KHONG phai `https://gemini.google.com`.
+ * Vi vay phai ALLOW origin extension, va REJECT moi origin web khac (de trang web
+ * thuong trong cung profile khong doc duoc response).
+ *
+ * Khong co Origin (curl, mot so GET) van cho qua o tang CORS; lop chan that su
+ * cho request gia mao la nonce one-time (Phase 2).
+ */
+/** So sanh nonce theo thoi gian hang so, an toan voi do dai khac nhau. */
+function nonceMatches(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string') return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function decideCorsHeaders(rawOrigin) {
+  const origin = String(rawOrigin || '');
+  const isExtensionOrigin = origin.startsWith('chrome-extension://');
+  if (!isExtensionOrigin) {
+    return { allowed: false, reject: origin.length > 0, headers: {} };
+  }
+  return {
+    allowed: true,
+    reject: false,
+    headers: {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Private-Network': 'true'
+    }
+  };
+}
+
 function findChromeExecutable() {
   const candidates = [
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -73,7 +115,10 @@ async function runExtensionAttempt({
     try { fs.unlinkSync(path.join(profileDir, 'SingletonLock')); } catch (_) {}
   }
 
-  const jobId = crypto.randomBytes(6).toString('hex');
+  // jobId 128-bit + nonce 256-bit: khong the doan/quet. Nonce chi ton tai trong
+  // URL cua tab vua mo va bi content.js xoa khoi history ngay lap tuc.
+  const jobId = crypto.randomBytes(16).toString('hex');
+  const nonce = crypto.randomBytes(32).toString('hex');
 
   return await new Promise((resolve, reject) => {
     let settled = false;
@@ -109,16 +154,37 @@ async function runExtensionAttempt({
     };
 
     const server = http.createServer((req, res) => {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Headers', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Private-Network', 'true');
+      // Chi extension duoc DOC response. Trang web thuong (https://...) se khong nhan duoc
+      // Access-Control-Allow-Origin nen trinh duyet khong cho doc.
+      // Luu y: KHONG duoc chan Origin cua gemini.google.com o day — request nay phat ra tu
+      // service worker cua extension (extension/background.js), nen Origin la
+      // chrome-extension://<id>, khong phai origin cua trang.
+      const reqOrigin = req.headers.origin || '';
+      const cors = decideCorsHeaders(reqOrigin);
+      res.setHeader('Vary', 'Origin');
+      for (const [name, value] of Object.entries(cors.headers)) {
+        res.setHeader(name, value);
+      }
       if (req.method === 'OPTIONS') {
-        res.writeHead(204);
+        res.writeHead(cors.allowed ? 204 : 403);
         return res.end();
       }
+      if (cors.reject) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        return res.end('{"ok":false,"error":"Forbidden origin"}');
+      }
 
-      const urlPath = (req.url || '').split('?')[0];
+      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+      const urlPath = reqUrl.pathname;
+
+      // Hang rao that su chong request gia mao: moi endpoint phai kem nonce cua job nay.
+      // Nonce 256-bit chi nam trong hash cua tab vua mo (da bi xoa khoi history),
+      // nen trang web/extension khac khong the biet de goi /result gia.
+      if (!nonceMatches(reqUrl.searchParams.get('neon_nonce'), nonce)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        return res.end('{"ok":false,"error":"Forbidden: bad or missing nonce"}');
+      }
+
       if (req.method === 'GET' && urlPath === `/job/${jobId}`) {
         handshakeDone = true;
         if (handshakeTimer) clearTimeout(handshakeTimer);
@@ -127,10 +193,38 @@ async function runExtensionAttempt({
       }
 
       let body = '';
-      req.on('data', (c) => { body += c; });
+      let bodyBytes = 0;
+      let bodyTooLarge = false;
+      req.on('data', (c) => {
+        if (bodyTooLarge) return;
+        bodyBytes += c.length;
+        if (bodyBytes > MAX_LOCAL_BODY_BYTES) {
+          bodyTooLarge = true;
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end('{"ok":false,"error":"Payload too large"}');
+          req.destroy();
+          return;
+        }
+        body += c;
+      });
       req.on('end', () => {
+        if (bodyTooLarge) return;
         let parsed = {};
-        try { parsed = JSON.parse(body || '{}'); } catch (_) {}
+        try {
+          parsed = JSON.parse(body || '{}');
+        } catch (_) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          return res.end('{"ok":false,"error":"Invalid JSON body"}');
+        }
+
+        if (urlPath === `/result/${jobId}`) {
+          const ctype = String(req.headers['content-type'] || '').toLowerCase();
+          if (!ctype.includes('application/json')) {
+            res.writeHead(415, { 'Content-Type': 'application/json' });
+            return res.end('{"ok":false,"error":"Content-Type must be application/json"}');
+          }
+        }
+
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end('{"ok":true}');
 
@@ -164,7 +258,7 @@ async function runExtensionAttempt({
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address();
       const base = targetUrl.split('#')[0];
-      const launchUrl = `${base}#neon_job=${jobId}&neon_port=${port}`;
+      const launchUrl = `${base}#neon_job=${jobId}&neon_nonce=${nonce}&neon_port=${port}`;
 
       console.log(`[ExtensionTransport] Launching clean Chrome (0% CDP) Profile ${activeProfile.index} (${activeProfile.name})...`);
       proc = spawn(chromeExe, [
@@ -204,6 +298,11 @@ async function runExtensionAttempt({
 module.exports = {
   EXTENSION_DIR,
   findChromeExecutable,
+  isProfileChromeRunning,
+  stopProfileChrome,
   isExtensionInstalledInProfile,
+  decideCorsHeaders,
+  nonceMatches,
+  MAX_LOCAL_BODY_BYTES,
   runExtensionAttempt
 };

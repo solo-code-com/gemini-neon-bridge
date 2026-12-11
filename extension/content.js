@@ -3,9 +3,11 @@
   if (!hash.includes('neon_job=')) return;
 
   const params = new URLSearchParams(hash);
-  const jobId = params.get('neon_job');
+  const jobId = params.get('neon_job') || '';
+  const nonce = params.get('neon_nonce') || '';
   const port = parseInt(params.get('neon_port') || '', 10);
-  if (!jobId || !port) return;
+  // Chi nhan job do bridge phat hanh: 32 hex (128-bit) + nonce 64 hex (256-bit).
+  if (!/^[0-9a-f]{32}$/.test(jobId) || !/^[0-9a-f]{64}$/.test(nonce) || !port) return;
 
   try {
     history.replaceState(null, '', location.pathname + location.search);
@@ -32,8 +34,11 @@
   function hostHttp(path, method = 'GET', payload = undefined) {
     return new Promise((resolve) => {
       try {
+        // Gan nonce vao moi request: day la lop xac thuc that cua kenh localhost.
+        const sep = path.includes('?') ? '&' : '?';
+        const fullPath = `${path}${sep}neon_nonce=${nonce}`;
         chrome.runtime.sendMessage(
-          { type: 'NEON_HTTP', port, path, method, payload },
+          { type: 'NEON_HTTP', port, path: fullPath, method, payload },
           (resp) => resolve(resp || { ok: false, error: 'No response from background' })
         );
       } catch (e) {
