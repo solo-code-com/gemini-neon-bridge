@@ -44,9 +44,9 @@ Gemini Web (Cloud) ──HTTPS──▶ Cloudflare Tunnel ──▶ readonly_mcp
 ```
 
 1. **Cloudflare Tunnel (`cloudflared`):** Mở một kết nối mã hóa đi ra (outbound) từ máy bạn lên Cloudflare — không cần mở port modem/router, tắt terminal là ngắt hoàn toàn.
-2. **Bảo mật 2 lựa chọn:**
-   - **Nhánh A (Có thẻ Visa/Mastercard/PayPal):** Bật **Cloudflare Access (Managed OAuth 2.1)** chỉ cho phép email của bạn đăng nhập.
-   - **Nhánh B (0đ, không cần thẻ):** Dùng `cloudflared` CLI trỏ DNS về máy + khóa bằng **Secret Path Token ngẫu nhiên** (`/mcp-<48_hex_token>`) sinh tự động trong `readonly_mcp.py`. Ai quét tên miền gốc hay `/mcp` đều dính `404`.
+2. **Bảo mật (xác thực thật, không phải "bí mật"):**
+   - **Mặc định — OAuth 2.1 + PKCE (S256) + DCR** do chính `oauth_provider.py` đảm nhận: Gemini tự đăng ký client, tự lấy Bearer token; request không có token hợp lệ bị `401` ở cả `/mcp` lẫn `/.well-known/*` tương ứng. URL `/mcp` vì thế **không cần giữ bí mật**, không cần Cloudflare Access, không cần thẻ quốc tế.
+   - **Tuỳ chọn cũ — `MCP_AUTH_MODE=path`:** chỉ dựa vào URL bí mật `/mcp-<48_hex_token>`. Ai biết URL là đọc được, nên chỉ dùng khi thật cần tương thích ngược.
 3. **Bí mật kỹ thuật với Bridge (`0%` CDP):** Gemini Web sẽ vô hiệu hóa Custom MCP nếu phát hiện trình duyệt gắn kênh gỡ lỗi CDP (`Playwright`, `--remote-debugging-port`). Do đó, phần cầu nối `/neon` sử dụng **Chrome Extension MV3** chạy trực tiếp trong Chrome bình thường (`0%` CDP) để vừa gọi được `@LocalReadOnly` vừa giữ Khiên 4 Tầng chống hạ cấp ngầm.
 
 ---
@@ -62,14 +62,15 @@ Gemini Web (Cloud) ──HTTPS──▶ Cloudflare Tunnel ──▶ readonly_mcp
 3. Dán 2 Nameserver đó vào phần quản lý DNS bên DigitalPlat và đợi 5–15 phút tới khi Cloudflare báo **Active**.
 
 ### Bước 2: Cài & cấu hình Cloudflare Tunnel
-- **Nếu dùng Nhánh A (có thẻ quốc tế / muốn OAuth 2.1):** Tạo Tunnel & Access Application trong *Cloudflare Zero Trust*, bật *Managed OAuth + DCR* và thêm 6 Redirect URI của Google:
-  - `https://oauth-redirect.googleusercontent.com/r/*`
-  - `https://oauth-redirect.googleusercontent.com/a/*`
-  - `https://oauth-redirect-sandbox.googleusercontent.com/r/*`
-  - `https://oauth-redirect-sandbox.googleusercontent.com/a/*`
-  - `https://oauth-redirect-test.googleusercontent.com/r/*`
-  - `https://oauth-redirect-test.googleusercontent.com/a/*`
-- **Nếu dùng Nhánh B (0đ, không thẻ — dùng CLI):** Mở PowerShell chạy:
+
+> **Không cần thẻ quốc tế, không cần Cloudflare Access.** Từ bản này, xác thực nằm ngay trong MCP server: **OAuth 2.1 + PKCE (S256) + DCR** theo đúng tài liệu *Connected Apps* của Google. 6 Redirect URI của Google đã được server allowlist sẵn, bạn không phải khai báo ở đâu.
+
+- **Cách nhanh (tên miền tạm, đổi mỗi lần chạy):**
+  ```powershell
+  cloudflared tunnel --url http://localhost:8091
+  ```
+  Copy hostname dạng `https://xxx-yyy.trycloudflare.com` rồi đặt `MCP_PUBLIC_HOST` bằng đúng hostname đó.
+- **Cách ổn định (tên miền riêng):**
   ```powershell
   winget install --id Cloudflare.cloudflared
   cloudflared tunnel login
@@ -88,24 +89,36 @@ Gemini Web (Cloud) ──HTTPS──▶ Cloudflare Tunnel ──▶ readonly_mcp
   ```
 
 ### Bước 3: Chỉnh thư mục dự án & chạy MCP Server Python
-1. Mở `mcp-server/readonly_mcp.py`, sửa `ALLOWED_DIRS` trỏ đúng vào thư mục mã nguồn sạch của bạn (ví dụ `D:\Projects\MyApp`) và đặt biến môi trường `MCP_PUBLIC_HOST=https://mcp.your-domain.example`.
-2. Cài môi trường ảo và chạy thử:
+1. Mở `mcp-server/readonly_mcp.py`, sửa `ALLOWED_DIRS` trỏ đúng vào thư mục mã nguồn sạch của bạn (ví dụ `D:\Projects\MyApp`).
+2. Đặt biến môi trường (PowerShell):
+   ```powershell
+   $env:MCP_PUBLIC_HOST = "https://mcp.your-domain.example"   # bắt buộc để bật OAuth 2.1
+   # $env:MCP_AUTH_MODE = "oauth"   # mặc định: "both" khi đã có MCP_PUBLIC_HOST
+   ```
+   | `MCP_AUTH_MODE` | Ý nghĩa |
+   |---|---|
+   | `oauth` / `both` (mặc định) | OAuth 2.1 bắt buộc; URL là `/mcp` và **không còn là bí mật** (thiếu Bearer token → 401) |
+   | `path` | Hành vi cũ: chỉ dựa vào URL bí mật `/mcp-<token>` (không khuyến nghị) |
+3. Cài môi trường ảo và chạy:
    ```powershell
    cd mcp-server
    python -m venv .venv
    .\.venv\Scripts\pip install -r requirements.txt
    .\.venv\Scripts\python.exe readonly_mcp.py
    ```
-   Copy dòng URL có dạng `https://mcp.your-domain.example/mcp-...` (giữ bí mật tuyệt đối!).
-3. Mở thêm 1 cửa sổ PowerShell bật Tunnel (hoặc dùng `start_mcp.bat`):
+   Server in ra `URL gắn vào Gemini Web: https://.../mcp` kèm chế độ xác thực.
+4. Mở thêm 1 cửa sổ PowerShell bật Tunnel (hoặc dùng `start_mcp.bat`):
    ```powershell
    cloudflared tunnel run my-mcp-tunnel
    ```
 
 ### Bước 4: Gắn vào Gemini Web
 1. Vào **gemini.google.com $\rightarrow$ Tuỳ chỉnh $\rightarrow$ Trình kết nối $\rightarrow$ `+ Tuỳ chỉnh`**.
-2. Dán URL vừa copy (nếu dùng Nhánh B để trống 2 ô OAuth bên dưới) $\rightarrow$ xác nhận kết nối.
+2. Dán URL `https://.../mcp` (**để trống 2 ô OAuth** — Gemini tự đăng ký client qua DCR rồi tự chạy luồng OAuth 2.1 + PKCE) $\rightarrow$ xác nhận kết nối.
 3. Trong cửa sổ chat mới, gõ `@LocalReadOnly` (hoặc cài quyền `Luôn cho phép` trong phần *Xem xét quyền*) và thử: *"@LocalReadOnly liệt kê các root và đọc thử README.md"*.
+
+> Kiểm chứng nhanh bằng curl: `curl https://<host>/.well-known/oauth-authorization-server` phải trả JSON có `authorization_endpoint`, `token_endpoint`, `registration_endpoint`; còn `curl -X POST https://<host>/mcp` **không** kèm `Authorization` phải trả **401**.
+> Client/token OAuth được lưu ở `mcp-server/.oauth_state.json` (đã gitignore) nên restart server không phải liên kết lại; mọi sự kiện ghi vào `mcp-server/audit.log`.
 
 ---
 
@@ -133,7 +146,7 @@ Nếu bạn muốn tự động hóa nối Antigravity / IDE với Gemini Web (`
 
 ## Phần 4: Rủi Ro Tiềm Ẩn & Giới Hạn Thực Tế
 
-1. **Rò rỉ Secret Path URL (Nhánh B không dùng OAuth):** URL `/mcp-<token>` chính là chìa khóa đọc dữ liệu. Không bao giờ đăng URL đó lên mạng hoặc lộ file `.secret_key`. Tắt terminal khi không dùng.
+1. **Xác thực:** mặc định (`MCP_AUTH_MODE=oauth|both`) dùng OAuth 2.1 + PKCE, URL `/mcp` không còn là bí mật. Chỉ khi ép `MCP_AUTH_MODE=path` thì URL `/mcp-<token>` mới là chìa khóa — khi đó không được để lộ `.secret_key` hay URL. Token OAuth nằm trong `mcp-server/.oauth_state.json` (quyền 600, đã gitignore); ai đọc được file này thì chiếm được quyền đọc máy, nên đừng đưa file đó lên cloud.
 2. **Rò rỉ bí mật trong mã nguồn:** Dù server chặn `.env`, `.key`, `.pem`, AI vẫn đọc được nếu bạn hardcode API key/mật khẩu ngay trong file code thường.
 3. **Không mở quyền Ghi / Shell (`run_command`):** Nếu ai đó sửa server thêm tool ghi file hoặc chạy lệnh qua internet, chỉ một prompt injection ẩn trong tài liệu tải về có thể gây hại cho máy tính. **Giữ nguyên chế độ Read-Only.**
 4. **Độ ổn định DOM & Rủi ro vi phạm Điều khoản Dịch vụ (ToS) nếu lạm dụng:**
