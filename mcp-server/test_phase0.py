@@ -106,6 +106,31 @@ def test_safe_path_chan_file_bi_cam(tmp_path, monkeypatch):
         m._safe_path("workspace", ".env")
 
 
+@pytest.mark.parametrize("name", [".oauth_state.json", ".oauth_state.json.tmp", ".oauth_state"])
+def test_oauth_state_khong_doc_duoc_qua_mcp(tmp_path, monkeypatch, name):
+    """Token OAuth nam trong state file: neu root duoc cap quyen chua no thi
+    model van khong duoc doc, ke ca khi MCP_OAUTH_STATE_FILE doi ten."""
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    state = tmp_path / name
+    state.write_text(
+        '{"access_tokens": {"abc": {"token": "test_access_thuc_te"}}}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(Exception, match="nhay cam"):
+        m._safe_path("workspace", name)
+    with pytest.raises(Exception):
+        _raw(m.read_file)("workspace", name)
+
+
+def test_tep_json_thuong_van_doc_duoc(tmp_path, monkeypatch):
+    """Chot chan khong duoc qua tay: JSON khong nhay cam van doc binh thuong."""
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "notes.json").write_text('{"a": 1}', encoding="utf-8")
+
+    assert m._safe_path("workspace", "notes.json").name == "notes.json"
+
+
 # ------------------------------------- regression: git ref khong bi injection
 @pytest.mark.parametrize("bad", ["main; rm -rf /", "--upload-pack=evil", "a b", "`id`"])
 def test_git_ref_regex_chan_injection(bad):

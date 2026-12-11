@@ -53,6 +53,8 @@ BLOCKED_NAMES = {
     ".env",
     ".env.local",
     ".env.production",
+    ".oauth_state.json",
+    ".oauth_state.json.tmp",
     ".sealed_key",
     ".secret_key",
     "id_rsa",
@@ -100,6 +102,10 @@ READ_ONLY_ANNOTATIONS = {
 
 
 def _is_blocked_file(path: Path) -> bool:
+    # Trang thai OAuth (access/refresh token) co the doi ten qua
+    # MCP_OAUTH_STATE_FILE, nen chan theo tien to thay vi chi theo ten.
+    if path.name.startswith(".oauth_state"):
+        return True
     return path.name in BLOCKED_NAMES or path.suffix.lower() in BLOCKED_SUFFIXES
 
 
