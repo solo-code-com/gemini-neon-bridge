@@ -113,14 +113,26 @@ test('D.7 trang chß╗º kh├┤ng c├│ token trß║ú 403 k├¿m h╞░
   }
 });
 
-test('D.8 c├│ token th├¼ trang chß╗º trß║ú HTML cß╗ºa dashboard', async () => {
+test('D.8 có token query thì 302 về /, trả HTML kèm CSP và X-Frame-Options', async () => {
   const { server, port } = await startServer();
   try {
-    const res = await request({ port, pathName: `/?token=${TOKEN}` });
+    const redir = await request({ port, pathName: `/?token=${TOKEN}` });
+    assert.strictEqual(redir.status, 302);
+    assert.strictEqual(redir.headers.location, '/');
+    assert.match(redir.headers['set-cookie'][0], /dash_token=/);
+
+    const res = await request({
+      port,
+      pathName: '/',
+      headers: { 'x-dashboard-token': TOKEN }
+    });
     assert.strictEqual(res.status, 200);
     assert.match(res.headers['content-type'], /text\/html/);
     assert.match(res.body, /MCP Dashboard/);
     assert.match(res.headers['cache-control'], /no-store/);
+    assert.match(res.headers['content-security-policy'], /default-src 'self'/);
+    assert.match(res.headers['content-security-policy'], /frame-ancestors 'none'/);
+    assert.strictEqual(res.headers['x-frame-options'], 'DENY');
   } finally {
     server.close();
   }
@@ -375,11 +387,12 @@ test('D.21 gi?i h?n body: 64 KB cho route th??ng, 512 KB cho record', async () =
   }
 });
 
-test('D.22 token được nhớ bằng cookie để F5 không bị 403', async () => {
+test('D.22 token được nhớ bằng cookie (302 xoá ?token=), POST cần Origin hoặc x-dashboard-token', async () => {
   const { server, port } = await startServer();
   try {
     const first = await request({ port, pathName: `/?token=${TOKEN}` });
-    assert.strictEqual(first.status, 200);
+    assert.strictEqual(first.status, 302);
+    assert.strictEqual(first.headers.location, '/');
     const setCookie = first.headers['set-cookie'][0];
     assert.match(setCookie, /dash_token=/);
     assert.match(setCookie, /HttpOnly/);
@@ -391,6 +404,30 @@ test('D.22 token được nhớ bằng cookie để F5 không bị 403', async (
 
     const apiWithCookie = await request({ port, pathName: '/api/logs', headers: { cookie } });
     assert.strictEqual(apiWithCookie.status, 200);
+
+    // /api/* không redirect khi truyền ?token=
+    const apiWithQuery = await request({ port, pathName: `/api/logs?token=${TOKEN}` });
+    assert.strictEqual(apiWithQuery.status, 200);
+
+    // POST chỉ có cookie (thiếu Origin và x-dashboard-token) bị chặn 403
+    const postCookieOnly = await request({
+      port,
+      method: 'POST',
+      pathName: '/api/inbox/clear-done',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.strictEqual(postCookieOnly.status, 403);
+
+    // POST có Origin loopback + cookie hợp lệ -> 200
+    const postLoopbackOrigin = await request({
+      port,
+      method: 'POST',
+      pathName: '/api/inbox/clear-done',
+      headers: { cookie, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.strictEqual(postLoopbackOrigin.status, 200);
 
     const wrong = await request({ port, pathName: '/', headers: { cookie: 'dash_token=deadbeef' } });
     assert.strictEqual(wrong.status, 403);
@@ -710,6 +747,8 @@ test('S.2 export-handoff ghi đúng frontmatter và không ghi đè', async () =
     assert.match(body, new RegExp(`source_inbox_id: ${id}`));
     assert.match(body, /status: pending/);
     assert.match(body, /# Xuất handoff/);
+    assert.match(body, /nguồn: gemini-web \(untrusted\) — kiểm chứng trước khi chạy/);
+    assert.match(body, /<UNTRUSTED_GEMINI_SPEC>/);
     assert.match(body, /# Nội dung\nDòng 2/);
 
     const second = await postJson(port, '/api/inbox/export-handoff', { id, cwd: harness });
@@ -755,6 +794,29 @@ test('S.3 export-handoff từ chối dự án không harness, id sai, thiếu to
       { origin: 'https://evil.example' }
     );
     assert.strictEqual(badOrigin.status, 403);
+  } finally {
+    server.close();
+  }
+});
+
+test('S.4 export-handoff từ chối symlink handoffInboxDir trỏ ra ngoài cwd', async () => {
+  const { server, port } = await startServer();
+  const harness = makeHarnessProject();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-handoff-'));
+  try {
+    const dir = dash.INBOX_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    const id = '20261211-190000-symlink-test-ffff';
+    writeInboxItem(dir, { id, title: 'Sym', createdAt: '2026-12-11T19:00:00', content: 'x' });
+
+    const inboxLink = path.join(harness, '.gemini', 'antigravity', 'handoff', 'inbox');
+    fs.rmSync(inboxLink, { recursive: true, force: true });
+    fs.symlinkSync(outside, inboxLink, process.platform === 'win32' ? 'junction' : 'dir');
+
+    const res = await postJson(port, '/api/inbox/export-handoff', { id, cwd: harness });
+    assert.strictEqual(res.status, 400);
+    assert.match(res.body, /ngoai thu muc du an/);
+    assert.strictEqual(fs.readdirSync(outside).length, 0);
   } finally {
     server.close();
   }

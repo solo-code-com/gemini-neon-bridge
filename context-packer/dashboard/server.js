@@ -462,11 +462,15 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
         json(403, { error: 'origin khong duoc phep' });
         return;
       }
+    } else if (req.method === 'POST' && !req.headers['x-dashboard-token']) {
+      json(403, { error: 'thieu origin hoac x-dashboard-token' });
+      return;
     }
 
+    const queryToken = url.searchParams.get('token');
     const provided =
       req.headers['x-dashboard-token'] ||
-      url.searchParams.get('token') ||
+      queryToken ||
       readCookie(req, 'dash_token');
     if (!tokenMatches(token, provided)) {
       if (url.pathname === '/api/status') {
@@ -490,8 +494,22 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
 
     try {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+        if (queryToken) {
+          res.writeHead(302, {
+            Location: '/',
+            'Cache-Control': 'no-store'
+          });
+          res.end();
+          return;
+        }
         const html = fs.readFileSync(path.join(__dirname, 'index.html'));
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+          'X-Frame-Options': 'DENY',
+          'X-Content-Type-Options': 'nosniff'
+        });
         res.end(html);
         return;
       }
@@ -724,6 +742,19 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
             );
           }
 
+          let realCwd;
+          let realHandoff;
+          try {
+            realCwd = fs.realpathSync(cwd);
+            realHandoff = fs.realpathSync(harness.handoffInboxDir);
+          } catch (_) {
+            throw httpError(400, 'khong xac minh duoc thu muc handoff');
+          }
+          const relDir = path.relative(realCwd, realHandoff);
+          if (!relDir || relDir === '..' || relDir.startsWith(`..${path.sep}`) || path.isAbsolute(relDir)) {
+            throw httpError(400, 'thu muc handoff nam ngoai thu muc du an');
+          }
+
           const item = readInboxItems().find((i) => i.id === id);
           if (!item) throw httpError(404, 'khong thay muc inbox');
 
@@ -736,6 +767,9 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
           if (fs.existsSync(file)) throw httpError(409, 'file dich da ton tai');
 
           const title = String(item.title || '').replace(/\s+/g, ' ').trim();
+          const safeContent = String(item.content || '')
+            .trim()
+            .replace(/<\/UNTRUSTED_GEMINI_SPEC>/gi, '&lt;/UNTRUSTED_GEMINI_SPEC&gt;');
           const body = [
             '---',
             `slug: ${slug}`,
@@ -747,7 +781,11 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
             '',
             `# ${title}`,
             '',
-            String(item.content || '').trim(),
+            '> [!WARNING] nguồn: gemini-web (untrusted) — kiểm chứng trước khi chạy',
+            '',
+            '<UNTRUSTED_GEMINI_SPEC>',
+            safeContent,
+            '</UNTRUSTED_GEMINI_SPEC>',
             ''
           ].join('\n');
 

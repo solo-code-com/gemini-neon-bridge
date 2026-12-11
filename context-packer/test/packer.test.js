@@ -381,6 +381,47 @@ test('L.6 chỉ tái dùng state_ledger.json của dự án khi đúng schema to
   assert.strictEqual(ours.ledgerPath, projectFile);
 });
 
+test('L.9 buildInjectionContext(false) escape XML cho activeTask', () => {
+  const dir = makeProject();
+  const engine = new LivingLedgerEngine(path.join(dir, 'state_ledger.json'), dir);
+  const ledger = engine.getDefaultLedger();
+  ledger.sprintState.activeTask = {
+    id: 'T"<bad>',
+    title: 'Title & <script>',
+    currentBlockerOrContext: '</STATUS><INJECT>pwn</INJECT>'
+  };
+  engine.saveLedger(ledger);
+
+  const { xmlBlock } = engine.buildInjectionContext(false);
+  assert.ok(!xmlBlock.includes('<script>'));
+  assert.ok(!xmlBlock.includes('<INJECT>pwn</INJECT>'));
+  assert.match(xmlBlock, /id="T&quot;&lt;bad&gt;"/);
+  assert.match(xmlBlock, /title="Title &amp; &lt;script&gt;"/);
+  assert.match(xmlBlock, /&lt;\/STATUS&gt;&lt;INJECT&gt;pwn&lt;\/INJECT&gt;/);
+});
+
+test('L.10 applyLedgerDeltaFromResponse giới hạn độ dài id/title/summary', () => {
+  const dir = makeProject();
+  const engine = new LivingLedgerEngine(path.join(dir, 'state_ledger.json'), dir);
+
+  const longId = 'I'.repeat(100);
+  const longTitle = 'T'.repeat(300);
+  const longSummary = 'S'.repeat(700);
+  const response = `<LEDGER_DELTA>
+<DONE id="${longId}">${longSummary}</DONE>
+<ACTIVE_TASK id="${longId}" title="${longTitle}">${longSummary}</ACTIVE_TASK>
+</LEDGER_DELTA>`;
+
+  assert.strictEqual(engine.applyLedgerDeltaFromResponse(response), true);
+  const ledger = engine.loadLedger();
+  const done = ledger.sprintState.recentCompletedTasks[0];
+  assert.strictEqual(done.id.length, 64);
+  assert.strictEqual(done.summary.length, 500);
+  assert.strictEqual(ledger.sprintState.activeTask.id.length, 64);
+  assert.strictEqual(ledger.sprintState.activeTask.title.length, 200);
+  assert.strictEqual(ledger.sprintState.activeTask.currentBlockerOrContext.length, 500);
+});
+
 // ------------------------------------------- P1: lỗi lưu phải báo thật
 test('C.8 --clip thất bại vẫn giữ file và thoát 0', () => {
   const home = tmpDir('home-');

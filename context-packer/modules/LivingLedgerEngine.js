@@ -4,6 +4,14 @@ const path = require('path');
 const { DATA_ROOT } = require('./paths');
 const { MENTION, makeProjectSlug } = require('./config');
 
+function escXml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 class LivingLedgerEngine {
   constructor(ledgerPath = null, projectDir = process.cwd()) {
     this.projectDir = path.resolve(projectDir || process.cwd());
@@ -160,12 +168,7 @@ class LivingLedgerEngine {
     const sprint = ledger.sprintState || {};
     const inv = ledger.invariantsAndPitfalls || {};
 
-    const esc = (value) =>
-      String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+    const esc = escXml;
 
     const stackStr = Object.entries(env.runtimeStack || {}).map(([k, v]) => `${esc(k)}="${esc(v)}"`).join(' ');
     const bannedStr = (env.bannedOrDeprecatedApis || []).map((b) => `    <BANNED>${esc(b)}</BANNED>`).join('\n');
@@ -217,8 +220,8 @@ ${pitStr}
     }
     const active = ledger.sprintState?.activeTask;
     const deltaXml = `<PROJECT_STATE_DELTA>
-  <ACTIVE_TASK id="${active?.id || ''}" title="${active?.title || ''}">
-    <STATUS>${active?.currentBlockerOrContext || 'In progress'}</STATUS>
+  <ACTIVE_TASK id="${escXml(active?.id || '')}" title="${escXml(active?.title || '')}">
+    <STATUS>${escXml(active?.currentBlockerOrContext || 'In progress')}</STATUS>
   </ACTIVE_TASK>
 </PROJECT_STATE_DELTA>`;
     return { xmlBlock: `\n${deltaXml}\n`, tokenCount: this.estimateTokens(deltaXml) };
@@ -238,8 +241,8 @@ ${pitStr}
 
       const doneMatches = deltaBody.matchAll(/<DONE(?:\s+id="([^"]+)")?>([\s\S]*?)<\/DONE>/gi);
       for (const m of doneMatches) {
-        const id = m[1] || `TASK-${Date.now()}`;
-        const summary = (m[2] || '').trim();
+        const id = String(m[1] || `TASK-${Date.now()}`).slice(0, 64);
+        const summary = (m[2] || '').trim().slice(0, 500);
         if (summary) {
           if (!ledger.sprintState.recentCompletedTasks) ledger.sprintState.recentCompletedTasks = [];
           ledger.sprintState.recentCompletedTasks.push({ id, summary });
@@ -249,9 +252,9 @@ ${pitStr}
       const activeMatch = deltaBody.match(/<ACTIVE_TASK(?:\s+id="([^"]+)")?(?:\s+title="([^"]+)")?>([\s\S]*?)<\/ACTIVE_TASK>/i);
       if (activeMatch) {
         ledger.sprintState.activeTask = {
-          id: activeMatch[1] || ledger.sprintState.activeTask?.id || 'NEXT',
-          title: activeMatch[2] || ledger.sprintState.activeTask?.title || '',
-          currentBlockerOrContext: (activeMatch[3] || '').trim()
+          id: String(activeMatch[1] || ledger.sprintState.activeTask?.id || 'NEXT').slice(0, 64),
+          title: String(activeMatch[2] || ledger.sprintState.activeTask?.title || '').slice(0, 200),
+          currentBlockerOrContext: (activeMatch[3] || '').trim().slice(0, 500)
         };
       }
 
