@@ -1,3 +1,4 @@
+const log = require('./logger');
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
@@ -92,7 +93,7 @@ class AccountPoolManager {
       fs.writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), 'utf8');
       fs.renameSync(tmpPath, this.stateFile);
     } catch (e) {
-      console.warn('[AccountPoolManager] Failed to save state:', e.message);
+      log.warn('[AccountPoolManager] Failed to save state:', e.message);
     }
   }
 
@@ -119,7 +120,8 @@ class AccountPoolManager {
     prof.cooldownUntil = cooldownDate.toISOString();
     prof.quotaHits = (prof.quotaHits || 0) + 1;
     this.saveState();
-    console.log(`[AccountPoolManager] Profile ${index} -> COOLDOWN until ${cooldownDate.toLocaleString()}`);
+    log.event('pool.cooldown', { profileIndex: index, minutes, reason: 'quota' });
+    log.info(`[AccountPoolManager] Profile ${index} -> COOLDOWN until ${cooldownDate.toLocaleString()}`);
   }
 
   markSuccess(index, accountLabel = null) {
@@ -149,9 +151,11 @@ class AccountPoolManager {
       prof.status = 'COOLDOWN';
       prof.cooldownUntil = new Date(Date.now() + SUSPECT_COOLDOWN_MINUTES * 60 * 1000).toISOString();
       prof.suspectDowngrades = 0;
-      console.log(`[AccountPoolManager] Profile ${index} -> COOLDOWN ${SUSPECT_COOLDOWN_MINUTES}m (nghi ngo ha cap x${SUSPECT_LIMIT})`);
+      log.event('pool.cooldown', { profileIndex: index, minutes: SUSPECT_COOLDOWN_MINUTES, reason: 'suspect_downgrade' });
+      log.info(`[AccountPoolManager] Profile ${index} -> COOLDOWN ${SUSPECT_COOLDOWN_MINUTES}m (nghi ngo ha cap x${SUSPECT_LIMIT})`);
     } else {
-      console.warn(`[AccountPoolManager] Profile ${index}: nghi ngo ha cap ${prof.suspectDowngrades}/${SUSPECT_LIMIT} (khong cooldown)`);
+      log.event('pool.suspect_downgrade', { profileIndex: index, count: prof.suspectDowngrades, limit: SUSPECT_LIMIT });
+      log.warn(`[AccountPoolManager] Profile ${index}: nghi ngo ha cap ${prof.suspectDowngrades}/${SUSPECT_LIMIT} (khong cooldown)`);
     }
     this.saveState();
   }
@@ -161,7 +165,7 @@ class AccountPoolManager {
     if (!prof) return;
     prof.status = 'AUTH_EXPIRED';
     this.saveState();
-    console.warn(`[AccountPoolManager] Profile ${index} marked AUTH_EXPIRED`);
+    log.warn(`[AccountPoolManager] Profile ${index} marked AUTH_EXPIRED`);
   }
 
   markConfigured(index, accountLabel) {

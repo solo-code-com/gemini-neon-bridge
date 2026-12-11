@@ -6,6 +6,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
+process.env.NEON_LOG_FILE = '0';
+
 const { nonceMatches } = require('../modules/ExtensionTransport');
 
 const JOB_ID_RE = /^[0-9a-f]{32}$/;

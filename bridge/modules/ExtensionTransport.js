@@ -1,3 +1,4 @@
+const log = require('./logger');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -111,6 +112,14 @@ async function runExtensionAttempt({
   const jobId = crypto.randomBytes(16).toString('hex');
   const nonce = crypto.randomBytes(32).toString('hex');
 
+  const startedAt = Date.now();
+  log.event('ext.job.start', {
+    profileIndex: activeProfile.index,
+    jobId,
+    timeoutSec,
+    alreadyOpen: wasAlreadyOpen
+  });
+
   return await new Promise((resolve, reject) => {
     let settled = false;
     let handshakeDone = false;
@@ -133,6 +142,13 @@ async function runExtensionAttempt({
     const fail = (err, killBrowser = true) => {
       if (settled) return;
       settled = true;
+      log.event('ext.job.settled', {
+        profileIndex: activeProfile.index,
+        jobId,
+        ok: false,
+        errorCode: err && err.code ? err.code : null,
+        elapsedMs: Date.now() - startedAt
+      });
       cleanup(killBrowser);
       reject(err);
     };
@@ -140,6 +156,12 @@ async function runExtensionAttempt({
     const succeed = (data) => {
       if (settled) return;
       settled = true;
+      log.event('ext.job.settled', {
+        profileIndex: activeProfile.index,
+        jobId,
+        ok: true,
+        elapsedMs: Date.now() - startedAt
+      });
       cleanup(!wasAlreadyOpen);
       resolve(data);
     };
@@ -221,15 +243,15 @@ async function runExtensionAttempt({
 
         if (urlPath === `/progress/${jobId}`) {
           if (parsed.event === 'MODE_LOCKED') {
-            console.log(`[ExtensionTransport] Locked mode: ${parsed.modeText}`);
+            log.info(`[ExtensionTransport] Locked mode: ${parsed.modeText}`);
           } else if (parsed.event === 'PROMPT_PASTED') {
-            console.log(`[ExtensionTransport] Pasted prompt (${parsed.len} chars, chipMCP=${parsed.chipAttached}, prevMsgs=${parsed.initMsgCount}).`);
+            log.info(`[ExtensionTransport] Pasted prompt (${parsed.len} chars, chipMCP=${parsed.chipAttached}, prevMsgs=${parsed.initMsgCount}).`);
           } else if (parsed.event === 'MCP_ALLOW') {
-            console.log(`[+${parsed.elapsed}s] Auto-allowed MCP permission prompt.`);
+            log.info(`[+${parsed.elapsed}s] Auto-allowed MCP permission prompt.`);
           } else if (parsed.event === 'QUOTA_OR_DOWNGRADE') {
-            console.warn(`[ExtensionTransport] QUOTA / SILENT DOWNGRADE (+${parsed.elapsed}s): ${parsed.reason}`);
+            log.warn(`[ExtensionTransport] QUOTA / SILENT DOWNGRADE (+${parsed.elapsed}s): ${parsed.reason}`);
           } else if (parsed.event === 'TICK') {
-            console.log(`[+${parsed.elapsed}s] Generating=${parsed.isGenerating} | Msgs=${parsed.msgCount} (New=${parsed.hasNewResponse}) | Chars=${parsed.msgLen}`);
+            log.info(`[+${parsed.elapsed}s] Generating=${parsed.isGenerating} | Msgs=${parsed.msgCount} (New=${parsed.hasNewResponse}) | Chars=${parsed.msgLen}`);
           }
           return;
         }
@@ -251,7 +273,7 @@ async function runExtensionAttempt({
       const base = targetUrl.split('#')[0];
       const launchUrl = `${base}#neon_job=${jobId}&neon_nonce=${nonce}&neon_port=${port}`;
 
-      console.log(`[ExtensionTransport] Launching clean Chrome (0% CDP) Profile ${activeProfile.index} (${activeProfile.name})...`);
+      log.info(`[ExtensionTransport] Launching clean Chrome (0% CDP) Profile ${activeProfile.index} (${activeProfile.name})...`);
       proc = spawn(chromeExe, [
         `--user-data-dir=${profileDir}`,
         '--no-first-run',

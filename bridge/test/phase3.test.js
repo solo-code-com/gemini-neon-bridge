@@ -13,6 +13,9 @@ const path = require('path');
 const EXT_DIR = path.resolve(__dirname, '..', '..', 'extension');
 const Dom = require(path.join(EXT_DIR, 'shared', 'gemini-dom.js'));
 
+// 3.17 require QuotaTelemetryEngine -> logger; đừng ghi JSONL thật khi test.
+process.env.NEON_LOG_FILE = '0';
+
 test('3.1 chạy được ở Node (UMD-lite export) và ở content script', () => {
   assert.ok(Dom && typeof Dom === 'object');
   for (const key of ['MODEL_SELECTORS', 'classifyPreSend', 'classifyPostResponse', 'modeAlreadyMatched', 'thinkingItemRegex', 'isHighDemandText']) {

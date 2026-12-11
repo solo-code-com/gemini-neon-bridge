@@ -7,6 +7,7 @@ const { QuotaTelemetryEngine } = require('./modules/QuotaTelemetryEngine');
 const { BridgeOrchestrator } = require('./modules/BridgeOrchestrator');
 const { findChromeExecutable, isExtensionInstalledInProfile } = require('./modules/ExtensionTransport');
 const platform = require('./modules/platform');
+const log = require('./modules/logger');
 
 function parseArgs(argv) {
   const opts = {
@@ -200,6 +201,7 @@ GEMINI NEON BRIDGE - CLI USAGE:
     await orchestrator.run(opts);
     process.exit(0);
   } catch (err) {
+    log.event('run.settled', { ok: false, errorCode: err.code || null });
     console.error(`[NEON BRIDGE FATAL ERROR]: ${err.message}`);
     process.exit(err.code === 'E_BRIDGE_204' ? 24 : 1);
   }

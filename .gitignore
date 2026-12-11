@@ -16,6 +16,7 @@ bridge/runtime/
 bridge/ledger/
 last_neon_chat.json
 *.log
+*.jsonl
 .oauth_state.json
 .oauth_state.json.tmp
 

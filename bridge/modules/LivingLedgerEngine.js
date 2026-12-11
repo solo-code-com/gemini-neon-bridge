@@ -1,3 +1,4 @@
+const log = require('./logger');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -88,7 +89,7 @@ class LivingLedgerEngine {
       fs.writeFileSync(tmp, JSON.stringify(ledgerObj, null, 2), 'utf8');
       fs.renameSync(tmp, this.ledgerPath);
     } catch (e) {
-      console.warn('[LivingLedgerEngine] Could not save state_ledger.json:', e.message);
+      log.warn('[LivingLedgerEngine] Could not save state_ledger.json:', e.message);
     }
   }
 
@@ -240,10 +241,10 @@ ${pitStr}
       }
 
       this.saveLedger(ledger);
-      console.log('[LivingLedgerEngine] Updated project ledger from <LEDGER_DELTA>.');
+      log.info('[LivingLedgerEngine] Updated project ledger from <LEDGER_DELTA>.');
       return true;
     } catch (e) {
-      console.warn('[LivingLedgerEngine] Failed parsing <LEDGER_DELTA>:', e.message);
+      log.warn('[LivingLedgerEngine] Failed parsing <LEDGER_DELTA>:', e.message);
       return false;
     }
   }

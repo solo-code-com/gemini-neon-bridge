@@ -1,3 +1,4 @@
+const log = require('./logger');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -73,11 +74,11 @@ class BridgeOrchestrator {
     const ledger = this.ledgerEngine.loadLedger();
     const { tokenCount } = this.ledgerEngine.compactLedger(ledger);
 
-    console.log('='.repeat(80));
-    console.log('  GEMINI NEON BRIDGE - MULTI-ACCOUNT, DIALECTIC & ZERO-CDP EXTENSION');
-    console.log('='.repeat(80));
-    console.log(' PROFILE | ACCOUNT NAME              | STATUS       | COOLDOWN / DETAIL          | REQS ');
-    console.log('-'.repeat(80));
+    log.info('='.repeat(80));
+    log.info('  GEMINI NEON BRIDGE - MULTI-ACCOUNT, DIALECTIC & ZERO-CDP EXTENSION');
+    log.info('='.repeat(80));
+    log.info(' PROFILE | ACCOUNT NAME              | STATUS       | COOLDOWN / DETAIL          | REQS ');
+    log.info('-'.repeat(80));
 
     state.profiles.forEach((p) => {
       const idxStr = `Acc ${p.index}`.padEnd(8);
@@ -104,28 +105,28 @@ class BridgeOrchestrator {
       const extTag = hasExt ? 'EXT' : 'CDP';
       const detailStr = detail.slice(0, 26).padEnd(27);
       const reqsStr = `${p.totalRequests || 0} reqs [${extTag}]`;
-      console.log(` ${idxStr}| ${nameStr}| ${statusStr}| ${detailStr}| ${reqsStr}`);
+      log.info(` ${idxStr}| ${nameStr}| ${statusStr}| ${detailStr}| ${reqsStr}`);
     });
 
-    console.log('-'.repeat(80));
-    console.log(` PROJECT STATE LEDGER (${this.ledgerEngine.ledgerPath}):`);
-    console.log(` - Project     : ${ledger.environment?.projectName || 'N/A'} (${ledger.environment?.domainType || 'GENERAL'})`);
-    console.log(` - Sprint      : ${ledger.sprintState?.currentSprintId || 'Sprint 1'} - ${ledger.sprintState?.sprintGoal || ''}`);
-    console.log(` - Active Task : [${ledger.sprintState?.activeTask?.id || 'N/A'}] ${ledger.sprintState?.activeTask?.title || 'None'}`);
-    console.log(` - Token Budget: ${tokenCount} / 3,800 tokens (${tokenCount <= 3800 ? 'OK' : 'WARN'})`);
+    log.info('-'.repeat(80));
+    log.info(` PROJECT STATE LEDGER (${this.ledgerEngine.ledgerPath}):`);
+    log.info(` - Project     : ${ledger.environment?.projectName || 'N/A'} (${ledger.environment?.domainType || 'GENERAL'})`);
+    log.info(` - Sprint      : ${ledger.sprintState?.currentSprintId || 'Sprint 1'} - ${ledger.sprintState?.sprintGoal || ''}`);
+    log.info(` - Active Task : [${ledger.sprintState?.activeTask?.id || 'N/A'}] ${ledger.sprintState?.activeTask?.title || 'None'}`);
+    log.info(` - Token Budget: ${tokenCount} / 3,800 tokens (${tokenCount <= 3800 ? 'OK' : 'WARN'})`);
 
     const sessions = this.loadProjectSessions();
     const sessionEntries = Object.entries(sessions);
-    console.log('-'.repeat(80));
-    console.log(` STICKY SESSIONS (${sessionEntries.length}):`);
+    log.info('-'.repeat(80));
+    log.info(` STICKY SESSIONS (${sessionEntries.length}):`);
     if (sessionEntries.length === 0) {
-      console.log(' - (None)');
+      log.info(' - (None)');
     } else {
       for (const [projKey, info] of sessionEntries) {
-        console.log(` - [${projKey}] Acc ${info.profileIndex || '?'} | ${info.modeText || 'Neon'} | ${info.chatUrl}`);
+        log.info(` - [${projKey}] Acc ${info.profileIndex || '?'} | ${info.modeText || 'Neon'} | ${info.chatUrl}`);
       }
     }
-    console.log('='.repeat(80));
+    log.info('='.repeat(80));
   }
 
   prepareFinalPrompt(promptPayload, opts, effectiveContinue, isFailoverHandoff) {
@@ -155,7 +156,7 @@ class BridgeOrchestrator {
       throw new Error(`Empty or too-short response (${finalMarkdown ? finalMarkdown.length : 0} chars)`);
     }
     if (isTruncated) {
-      console.warn('[BridgeOrchestrator] WARNING: Response may be truncated. Run --continue to fetch remainder.');
+      log.warn('[BridgeOrchestrator] WARNING: Response may be truncated. Run --continue to fetch remainder.');
     }
 
     this.ledgerEngine.applyLedgerDeltaFromResponse(finalMarkdown);
@@ -182,10 +183,18 @@ class BridgeOrchestrator {
       const truncNotice = isTruncated ? `\n<!-- [WARNING: OUTPUT TRUNCATED — USE --continue] -->` : '';
       const outputContent = `<!-- GEMINI NEON BRIDGE (Mode: ${modeText} | Thoughts: ${thoughtsCount} | Elapsed: ${totalElapsedSec}s) -->\n<!-- Profile: ${activeProfile.index} (${activeProfile.name}) | Time: ${new Date().toISOString()} | URL: ${finalChatUrl} -->${truncNotice}\n\n${finalMarkdown}\n`;
       fs.writeFileSync(opts.output, outputContent, 'utf8');
-      console.log(`Saved output to: ${opts.output}`);
+      log.info(`Saved output to: ${opts.output}`);
     }
 
-    console.log(`Chat URL: ${finalChatUrl}`);
+    log.info(`Chat URL: ${finalChatUrl}`);
+    log.event('run.settled', {
+      ok: true,
+      profileIndex: activeProfile.index,
+      model: modeText || opts.model,
+      elapsedSec: totalElapsedSec,
+      thoughtsCount,
+      truncated: Boolean(isTruncated)
+    });
     if (opts.openApp && finalChatUrl.startsWith('https://gemini.google.com/app')) {
       const geminiExe = path.join(process.env.LOCALAPPDATA || '', 'Google', 'Gemini', 'Gemini.exe');
       if (fs.existsSync(geminiExe)) {
@@ -212,6 +221,17 @@ class BridgeOrchestrator {
     let promptPayload = opts.prompt;
     let isFailoverHandoff = false;
     let lastError = null;
+
+    log.event('run.start', {
+      model: opts.model,
+      thinking: opts.thinking,
+      mode: opts.mode,
+      withMcp: opts.withMcp !== false,
+      transport: opts.transport,
+      newChat: Boolean(opts.newChat),
+      continueChat: Boolean(opts.continueChat),
+      autoRotate: opts.autoRotate !== false
+    });
 
     const cwd = opts.cwd || process.cwd();
     const projectSession = this.loadProjectSession(cwd);
@@ -242,7 +262,7 @@ class BridgeOrchestrator {
         effectiveContinue = true;
         resumeUrl = projectSession.chatUrl;
         pinnedProfileIndex = projectSession.profileIndex || null;
-        console.log(`[StickySession] Resuming project session (${this.getProjectKey(cwd)}) -> ${resumeUrl}`);
+        log.info(`[StickySession] Resuming project session (${this.getProjectKey(cwd)}) -> ${resumeUrl}`);
       }
     }
 
@@ -258,7 +278,7 @@ class BridgeOrchestrator {
         if (opts.autoRotate && attempt > 1) {
           activeProfile = this.poolManager.selectNextAvailableProfile(currentProfileIndex);
           currentProfileIndex = activeProfile.index;
-          console.log(`[FAILOVER] Rotating to Profile ${currentProfileIndex} (${activeProfile.name})...`);
+          log.info(`[FAILOVER] Rotating to Profile ${currentProfileIndex} (${activeProfile.name})...`);
         } else if (opts.profile) {
           activeProfile = this.poolManager.getProfile(opts.profile);
         } else if (effectiveContinue && pinnedProfileIndex) {
@@ -324,7 +344,7 @@ class BridgeOrchestrator {
               raw: Boolean(opts.raw)
             }
           });
-          if (extRes.warning) console.warn(`[AntiDowngrade Warning] ${extRes.warning}`);
+          if (extRes.warning) log.warn(`[AntiDowngrade Warning] ${extRes.warning}`);
           return this.finalizeAttemptSuccess({
             opts,
             cwd,
@@ -476,7 +496,7 @@ class BridgeOrchestrator {
             stableTicks = 0;
           }
           if (loopTick % 2 === 0 || loopTick <= 4) {
-            console.log(`[+${elapsed}s] Generating=${status.isGenerating} | Msgs=${status.msgCount} (New=${status.hasNewResponse}) | Chars=${status.msgLen}`);
+            log.info(`[+${elapsed}s] Generating=${status.isGenerating} | Msgs=${status.msgCount} (New=${status.hasNewResponse}) | Chars=${status.msgLen}`);
           }
           if (elapsed >= 90 && !answeredEarly && status.hasAnswerNow && status.msgLen === 0) {
             await page.locator('button:has-text("Trả lời ngay"), button:has-text("Answer now")').first().click().catch(() => {});
@@ -523,7 +543,7 @@ class BridgeOrchestrator {
           initHighDemandCount
         });
 
-        if (postCheck.warning) console.warn(`[AntiDowngrade Warning] ${postCheck.warning}`);
+        if (postCheck.warning) log.warn(`[AntiDowngrade Warning] ${postCheck.warning}`);
         if (postCheck.downgraded) {
           const err = new Error(postCheck.reason || 'E_BRIDGE_203_POST_SILENT_DOWNGRADE');
           err.code = 'E_BRIDGE_203';
@@ -562,7 +582,7 @@ class BridgeOrchestrator {
         });
       } catch (err) {
         lastError = err;
-        console.warn(`[BridgeOrchestrator] Error on Profile ${currentProfileIndex}: ${err.message}`);
+        log.warn(`[BridgeOrchestrator] Error on Profile ${currentProfileIndex}: ${err.message}`);
         if (context) try { await context.close(); } catch (_) {}
         if (activeProfile) this.poolManager.releasePidLock(activeProfile.profileDir);
 

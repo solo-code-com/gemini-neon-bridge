@@ -8,6 +8,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+// Không ghi JSONL thật khi chạy test (tránh làm bẩn runtime_data/logs).
+process.env.NEON_LOG_FILE = '0';
+
 const { AccountPoolManager } = require('../modules/AccountPoolManager');
 const { decideCorsHeaders, nonceMatches, MAX_LOCAL_BODY_BYTES } = require('../modules/ExtensionTransport');
 
