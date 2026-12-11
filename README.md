@@ -25,15 +25,16 @@ Nó gồm hai công cụ độc lập, đều chạy trên máy bạn:
 | Tài khoản | Pool nhiều tài khoản, cooldown, tự chuyển | Một tài khoản, không xoay vòng |
 | Phụ thuộc Node | Có thư viện điều khiển trình duyệt | **0 dependency** |
 | Đóng gói ngữ cảnh | Bridge tự chèn | CLI `pack-prompt.js` + tab trên dashboard |
-| Giao diện | Không có | Dashboard local `127.0.0.1:8099`, 2 tab |
+| Giao diện | Không có | Dashboard local `127.0.0.1:8099`, 3 tab |
 | Xác thực MCP | URL bí mật | OAuth 2.1 + PKCE + DCR (mặc định) |
 | Thư mục được đọc | Cố định trong code | `ALLOWED_DIRS` + `roots.json` nạp lại nóng |
 | Skill | `neon` | `dialectic-review` (3 bước thủ công) |
 | Script vận hành | `--login`, `--install-extension` | `Start-MCP.bat`, `Stop-MCP.bat`, `Roots.bat`, `Dashboard.bat` |
 
-**Chưa merge từ upstream** (tính đến lúc tách nhánh): commit nâng hạn mức đọc
-lên 350 KB/500 KB/2500 dòng và commit bổ sung README cho skill cũ. Fork đang giữ
-hạn mức 100 KB/lần đọc, 160 KB/lần batch, 1000 dòng/lần slice.
+**Đã đồng bộ từ upstream** (tính đến lúc tách nhánh): hạn mức đọc 350 KB/lần
+đọc, 500 KB/lần batch, 2500 dòng/lần slice. Không merge commit README cho skill
+`neon` cũ (fork đã bỏ skill này) và commit sửa extension (fork không còn
+extension trình duyệt).
 
 ---
 

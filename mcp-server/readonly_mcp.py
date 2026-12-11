@@ -146,12 +146,12 @@ BINARY_SUFFIXES = {
     ".zip", ".tar", ".gz", ".pdf", ".asar", ".pak", ".node",
 }
 IGNORED_DIRS = {".git", "node_modules", "target", ".venv", "venv", "__pycache__", "dist", "build", ".next"}
-MAX_BYTES = 100_000  # Tối đa 100 KB / lần đọc đơn
-MAX_BATCH_BYTES = 160_000  # Tối đa 160 KB cho 1 lần đọc gộp nhiều vùng
+MAX_BYTES = 350_000  # Tối đa 350 KB / lần đọc đơn
+MAX_BATCH_BYTES = 500_000  # Tối đa 500 KB cho 1 lần đọc gộp nhiều vùng
 MAX_BATCH_TARGETS = 10
 MAX_FIND_RESULTS = 300
-MAX_SLICE_LINES = 1000
-DEFAULT_SLICE_LINES = 800
+MAX_SLICE_LINES = 2500
+DEFAULT_SLICE_LINES = 1000
 MAX_SLICE_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_SYMBOL_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -329,7 +329,7 @@ def _read_text_capped(path: Path) -> str:
     if size > MAX_BYTES or len(data) > MAX_BYTES:
         return (
             data[:MAX_BYTES].decode("utf-8-sig", errors="replace")
-            + "\n\n[...Da cat bot vi vuot qua 100 KB. Hay dung read_file_lines(root, rel_path, start_line, end_line) de doc tiep tung doan!]"
+            + f"\n\n[...Da cat bot vi vuot qua {MAX_BYTES // 1000} KB. Hay dung read_file_lines(root, rel_path, start_line, end_line) de doc tiep tung doan!]"
         )
     return data.decode("utf-8-sig", errors="replace")
 
@@ -388,7 +388,7 @@ def list_dir(root: str = "projects", rel_path: str = ".") -> list[str]:
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def read_file(root: str, rel_path: str) -> str:
-    """Doc noi dung tep van ban trong thu muc goc (chi doc, toi da 100 KB)."""
+    """Doc noi dung tep van ban trong thu muc goc (chi doc, toi da 350 KB)."""
     target = _safe_path(root, rel_path)
     if not target.is_file():
         raise ValueError("Khong tim thay tep.")
@@ -498,7 +498,7 @@ def _read_numbered_slice(
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def read_file_lines(root: str, rel_path: str, start_line: int = 1, end_line: int = DEFAULT_SLICE_LINES) -> str:
-    """Doc theo khoang dong (1-indexed, toi da 1000 dong/lan) cho cac tep lon ma khong bi cat duoi.
+    """Doc theo khoang dong (1-indexed, toi da 2500 dong/lan) cho cac tep lon ma khong bi cat duoi.
     Neu truyen start_line < 0 (vi du -120) se doc N dong cuoi tep.
     Neu can doc nhieu tep hoac nhieu vung cung luc, hay uu tien goi read_code_batch de giam so vong tool-call.
     """
@@ -530,7 +530,7 @@ def _parse_batch_spec(spec: str, default_root: str) -> tuple[str, str, int, int]
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def read_code_batch(root: str = "projects", specs: Optional[list[str]] = None) -> str:
-    """Doc gop nhieu vung ma nguon/tai lieu trong DUY NHAT 1 lan goi tool (toi da 10 muc, tong tran 160 KB).
+    """Doc gop nhieu vung ma nguon/tai lieu trong DUY NHAT 1 lan goi tool (toi da 10 muc, tong tran 500 KB).
     Truyen danh sach chuoi 'specs' dang 'rel_path:start-end' (hoac 'root:rel_path:start-end'), vi du:
     ['src/app.py:1-250', 'src/core/engine.py:100-400'].
     """
@@ -820,7 +820,7 @@ def git_audit(
         if len(lines) > cap:
             out = "\n".join(lines[:cap]) + f"\n\n[...Da cat bot: {len(lines)} dong tong, chi hien {cap} dong dau]"
         if len(out.encode("utf-8", errors="replace")) > MAX_BYTES:
-            out = out.encode("utf-8", errors="replace")[:MAX_BYTES].decode("utf-8", errors="replace") + "\n\n[...Cat bot do vuot 100 KB]"
+            out = out.encode("utf-8", errors="replace")[:MAX_BYTES].decode("utf-8", errors="replace") + f"\n\n[...Cat bot do vuot {MAX_BYTES // 1000} KB]"
         return out or "(Khong co thay doi diff)"
 
     raise ValueError("mode khong hop le. Dung: status | log | diff | diff_stat")

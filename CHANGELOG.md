@@ -36,6 +36,8 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 
 ### Changed
 
+- Đồng bộ hạn mức đọc từ upstream: 350 KB/lần `read_file`, 500 KB/lần
+  `read_code_batch`, 2500 dòng/lần `read_file_lines`.
 - CI dùng actions v7; node 20/22 và Python 3.11–3.13.
 
 ## [2.1.0] - 2026-12-11

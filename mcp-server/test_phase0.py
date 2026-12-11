@@ -357,12 +357,13 @@ def test_list_dir_bo_qua_symlink_tro_toi_file_cam(tmp_path, monkeypatch):
 def test_read_text_capped_khong_nap_het_file_lon(tmp_path, monkeypatch):
     monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
     big = tmp_path / "big.txt"
-    # Ghi file 6 MB (> MAX_BYTES 100 KB)
+    # Ghi file 6 MB (> MAX_BYTES 350 KB)
     big.write_bytes(b"A" * (6 * 1024 * 1024))
 
     monkeypatch.setattr(Path, "read_bytes", lambda self: (_ for _ in ()).throw(AssertionError("khong duoc goi read_bytes()")))
     out = _raw(m.read_file)("workspace", "big.txt")
     assert "Da cat bot" in out
+    assert f"{m.MAX_BYTES // 1000} KB" in out
     assert len(out.encode("utf-8")) <= m.MAX_BYTES + 1024
 
 
