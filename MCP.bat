@@ -16,6 +16,7 @@ if /i "%~1"=="info" goto do_info
 if /i "%~1"=="inbox" goto do_inbox
 if /i "%~1"=="packer" goto do_packer
 if /i "%~1"=="clean-clients" goto do_clean_clients
+if /i "%~1"=="enroll" goto do_enroll
 goto menu
 
 :menu
@@ -37,10 +38,11 @@ echo   6. Xem dia chi ket noi + token Dashboard
 echo   7. Mo Dashboard - Hop thu viec
 echo   8. Mo Dashboard - Gui yeu cau
 echo   9. Don client rac (dung MCP tam thoi)
+echo   10. Mo cua so lien ket Gemini (10 phut)
 echo   0. Thoat
 echo.
 set "CH="
-set /p "CH=Chon [0-9]: "
+set /p "CH=Chon [0-10]: "
 if "%CH%"=="1" goto do_start
 if "%CH%"=="2" goto do_stop
 if "%CH%"=="3" goto do_dashboard
@@ -50,6 +52,7 @@ if "%CH%"=="6" goto do_info
 if "%CH%"=="7" goto do_inbox
 if "%CH%"=="8" goto do_packer
 if "%CH%"=="9" goto do_clean_clients
+if "%CH%"=="10" goto do_enroll
 if "%CH%"=="0" exit /b 0
 goto menu
 
@@ -176,6 +179,16 @@ echo Dang dung MCP de don client rac...
 call "%~dp0Stop-MCP.bat"
 "%~dp0mcp-server\.venv\Scripts\python.exe" "%~dp0mcp-server\manage_auth.py" cleanup --drop-prefix neon-
 call "%~dp0Start-MCP.bat"
+if "!INTERACTIVE!"=="1" (
+  pause
+  goto menu
+)
+exit /b 0
+
+:do_enroll
+powershell -NoProfile -Command "$exp=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+600; Set-Content -Path '%~dp0mcp-server\.oauth_enroll' -Value $exp"
+echo Da mo cua so dang ky trong 10 phut.
+echo Hay them connector Gemini ngay bay gio; sau do cua so tu dong dong.
 if "!INTERACTIVE!"=="1" (
   pause
   goto menu

@@ -37,6 +37,7 @@ Nếu bạn sửa server để thêm tool ghi/shell, hãy coi đó là thay đ�
 
 - Mặc định `MCP_AUTH_MODE=oauth|both`: OAuth 2.1 + PKCE + Dynamic Client Registration. Thiếu Bearer token hợp lệ → 401.
 - DCR giới hạn tối đa `MCP_OAUTH_MAX_CLIENTS` (mặc định 10) client; vượt → từ chối + ghi `audit.log`. Dọn client cũ bằng `manage_auth.py cleanup` (chạy khi server đã tắt) hoặc `MCP.bat 9`.
+- Sau lần liên kết đầu, `/register` **đóng mặc định**. Muốn thêm tài khoản/connector mới: chạy `MCP.bat 10` (hoặc `MCP.bat enroll`) để mở cửa sổ 10 phút, hoặc đặt `MCP_OAUTH_ENROLL=1`. Refresh token có TTL `MCP_OAUTH_REFRESH_TTL_DAYS` (mặc định 30 ngày); hết hạn phải liên kết lại.
 - Redirect URI bị allowlist về domain của Google; đặt `MCP_OAUTH_ALLOW_LOCAL_REDIRECT=1` chỉ khi test client local.
 - Chế độ `MCP_AUTH_MODE=path` (URL `/mcp-<token>`) chỉ để tương thích ngược, **không khuyến nghị**: ai biết URL là đọc được.
 - Nếu `MCP_PUBLIC_HOST` chưa cấu hình, hoặc provider OAuth lỗi khi khởi tạo, server chỉ fallback sang `path` khi `MCP_AUTH_MODE` **không** được đặt. Nếu bạn đặt `MCP_AUTH_MODE=oauth`, lỗi provider sẽ **dừng tiến trình** (fail-closed) thay vì hạ cấp; kiểm tra dòng `Che do xac thuc:` khi start.

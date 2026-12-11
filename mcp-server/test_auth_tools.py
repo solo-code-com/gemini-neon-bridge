@@ -138,6 +138,7 @@ def test_dcr_tu_choi_khi_vuot_max_clients(tmp_path):
         base_url="https://example.test",
         state_file=tmp_path / "state.json",
         audit_file=tmp_path / "audit.log",
+        enroll_file=tmp_path / "enroll",
     )
     provider.max_clients = 1
 
@@ -150,3 +151,91 @@ def test_dcr_tu_choi_khi_vuot_max_clients(tmp_path):
     asyncio.run(provider.register_client(client(1)))
     with pytest.raises(MaxClientsReached):
         asyncio.run(provider.register_client(client(2)))
+
+
+def test_enrollment_window_mac_dinh_dong_sau_client_dau(tmp_path):
+    pytest.importorskip("fastmcp")
+    import asyncio
+    import time
+
+    from mcp.shared.auth import OAuthClientInformationFull
+
+    from oauth_provider import EnrollmentClosed, FileBackedOAuthProvider
+
+    enroll_file = tmp_path / "enroll"
+    provider = FileBackedOAuthProvider(
+        base_url="https://example.test",
+        state_file=tmp_path / "state.json",
+        audit_file=tmp_path / "audit.log",
+        enroll_file=enroll_file,
+    )
+
+    def client(index: int) -> OAuthClientInformationFull:
+        return OAuthClientInformationFull(
+            client_id=f"client-{index}",
+            redirect_uris=["https://oauth-redirect.googleusercontent.com/r/app"],
+        )
+
+    # Client dau tien (bootstrap) duoc phep du cua so dong.
+    asyncio.run(provider.register_client(client(1)))
+    with pytest.raises(EnrollmentClosed):
+        asyncio.run(provider.register_client(client(2)))
+
+    enroll_file.write_text(str(int(time.time()) + 600), encoding="utf-8")
+    asyncio.run(provider.register_client(client(2)))
+    assert len(provider.clients) == 2
+
+
+def test_load_bo_refresh_token_het_han(tmp_path):
+    pytest.importorskip("fastmcp")
+    import json
+
+    from oauth_provider import FileBackedOAuthProvider
+
+    state_file = tmp_path / "state.json"
+    state_file.write_text(json.dumps({
+        "version": 1,
+        "clients": {},
+        "access_tokens": {},
+        "refresh_tokens": {
+            "expired": {"token": "expired", "client_id": "c", "scopes": [], "expires_at": 1},
+            "live": {"token": "live", "client_id": "c", "scopes": []}
+        },
+        "access_to_refresh": {},
+        "refresh_to_access": {"expired": "a", "live": "a"}
+    }), encoding="utf-8")
+
+    provider = FileBackedOAuthProvider(
+        base_url="https://example.test",
+        state_file=state_file,
+        audit_file=tmp_path / "audit.log",
+        enroll_file=tmp_path / "enroll",
+    )
+    assert "expired" not in provider.refresh_tokens
+    assert "live" in provider.refresh_tokens
+    assert "expired" not in provider._refresh_to_access_map
+
+
+def test_refresh_token_het_han_bi_tu_choi(tmp_path):
+    pytest.importorskip("fastmcp")
+    import asyncio
+
+    from mcp.server.auth.provider import RefreshToken, TokenError
+    from mcp.shared.auth import OAuthClientInformationFull
+
+    from oauth_provider import FileBackedOAuthProvider
+
+    provider = FileBackedOAuthProvider(
+        base_url="https://example.test",
+        state_file=tmp_path / "state.json",
+        audit_file=tmp_path / "audit.log",
+        enroll_file=tmp_path / "enroll",
+    )
+    client = OAuthClientInformationFull(
+        client_id="client-1",
+        redirect_uris=["https://oauth-redirect.googleusercontent.com/r/app"],
+    )
+    expired = RefreshToken(token="r", client_id="client-1", scopes=[], expires_at=1)
+
+    with pytest.raises(TokenError):
+        asyncio.run(provider.exchange_refresh_token(client, expired, []))

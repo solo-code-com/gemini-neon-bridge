@@ -25,3 +25,5 @@ Thumbs.db
 
 mcp-server/roots.json
 .pytest_cache/
+
+mcp-server/.oauth_enroll

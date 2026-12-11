@@ -35,6 +35,7 @@ from mcp.server.auth.provider import (
     AuthorizationParams,
     RefreshToken,
     RegistrationError,
+    TokenError,
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
@@ -53,6 +54,9 @@ LOCAL_REDIRECT_PATTERN = r"^http://(?:127\.0\.0\.1|localhost):\d{2,5}/\S*$"
 
 DEFAULT_ACCESS_TOKEN_TTL = 60 * 60
 MAX_CLIENTS = max(1, int(os.environ.get("MCP_OAUTH_MAX_CLIENTS", "10") or "10"))
+REFRESH_TTL_DAYS = max(0, int(os.environ.get("MCP_OAUTH_REFRESH_TTL_DAYS", "30") or "30"))
+ENROLL_WINDOW_SECONDS = max(60, int(os.environ.get("MCP_OAUTH_ENROLL_SECONDS", "600") or "600"))
+DEFAULT_ENROLL_FILE = Path(__file__).parent / ".oauth_enroll"
 
 
 class RedirectNotAllowed(RegistrationError):
@@ -64,6 +68,13 @@ class RedirectNotAllowed(RegistrationError):
 
 class MaxClientsReached(RegistrationError):
     """DCR mở nhưng không cho phình vô hạn file state."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(error="invalid_client_metadata", error_description=message)
+
+
+class EnrollmentClosed(RegistrationError):
+    """Sau lần liên kết đầu, chỉ nhận client mới trong cửa sổ đăng ký."""
 
     def __init__(self, message: str) -> None:
         super().__init__(error="invalid_client_metadata", error_description=message)
@@ -88,6 +99,7 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         allow_local_redirects: bool = False,
         extra_redirect_patterns: Iterable[str] = (),
         access_token_ttl: int = DEFAULT_ACCESS_TOKEN_TTL,
+        enroll_file: str | os.PathLike[str] = DEFAULT_ENROLL_FILE,
         **kwargs: Any,
     ) -> None:
         super().__init__(
@@ -100,6 +112,8 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         self.audit_file = Path(audit_file)
         self.access_token_ttl = access_token_ttl
         self.max_clients = MAX_CLIENTS
+        self.refresh_token_ttl = REFRESH_TTL_DAYS * 24 * 60 * 60
+        self.enroll_file = Path(enroll_file)
         self.redirect_patterns = [re.compile(p) for p in GOOGLE_REDIRECT_PATTERNS]
         if allow_local_redirects:
             self.redirect_patterns.append(re.compile(LOCAL_REDIRECT_PATTERN))
@@ -110,6 +124,15 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
     # ------------------------------------------------------------------ policy
     def validate_redirect_uri(self, uri: str) -> bool:
         return any(p.match(uri) for p in self.redirect_patterns)
+
+    def enrollment_open(self) -> bool:
+        if os.environ.get("MCP_OAUTH_ENROLL") == "1":
+            return True
+        try:
+            until = float(self.enroll_file.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return False
+        return until > time.time()
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         redirect_uris = [str(u) for u in (client_info.redirect_uris or [])]
@@ -133,6 +156,18 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
                 "hoac dat MCP_OAUTH_MAX_CLIENTS cao hon."
             )
 
+        if existing > 0 and not self.enrollment_open():
+            self._audit(
+                "register_rejected",
+                reason="enrollment_closed",
+                client_id=client_info.client_id,
+                count=existing,
+            )
+            raise EnrollmentClosed(
+                "cua so dang ky da dong. Chay `MCP.bat 10` (hoac dat MCP_OAUTH_ENROLL=1) "
+                "de mo 10 phut roi them connector."
+            )
+
         await super().register_client(client_info)
         self._save_state()
         self._audit("register", client_id=client_info.client_id, redirect_uris=redirect_uris)
@@ -148,6 +183,9 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         self, client: OAuthClientInformationFull, authorization_code: Any
     ) -> OAuthToken:
         token = await super().exchange_authorization_code(client, authorization_code)
+        stored = self.refresh_tokens.get(token.refresh_token) if token.refresh_token else None
+        if stored is not None and self.refresh_token_ttl > 0:
+            stored.expires_at = int(time.time()) + self.refresh_token_ttl
         self._save_state()
         self._audit("token_issued", client_id=client.client_id, grant="authorization_code")
         return token
@@ -155,6 +193,9 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
     async def exchange_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: RefreshToken, scopes: list[str]
     ) -> OAuthToken:
+        if refresh_token.expires_at and refresh_token.expires_at <= time.time():
+            self._audit("refresh_rejected", client_id=client.client_id, reason="expired")
+            raise TokenError("invalid_grant", "refresh token da het han; hay lien ket lai connector")
         token = await super().exchange_refresh_token(client, refresh_token, scopes)
         # Persistent Linking: tra lai dung refresh token cu, huy cai moi.
         rotated = token.refresh_token
@@ -212,10 +253,18 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
                 if (v.get("expires_at") or now + 1) > now
             }
             self.refresh_tokens = {
-                k: RefreshToken.model_validate(v) for k, v in data.get("refresh_tokens", {}).items()
+                k: RefreshToken.model_validate(v)
+                for k, v in data.get("refresh_tokens", {}).items()
+                if (v.get("expires_at") or now + 1) > now
             }
-            self._access_to_refresh_map = dict(data.get("access_to_refresh", {}))
-            self._refresh_to_access_map = dict(data.get("refresh_to_access", {}))
+            self._access_to_refresh_map = {
+                k: v for k, v in data.get("access_to_refresh", {}).items()
+                if v in self.refresh_tokens
+            }
+            self._refresh_to_access_map = {
+                k: v for k, v in data.get("refresh_to_access", {}).items()
+                if k in self.refresh_tokens
+            }
         except Exception as exc:
             print(f"[oauth] State hong, bo qua ({self.state_file}): {exc}")
 
@@ -247,5 +296,6 @@ def build_provider() -> FileBackedOAuthProvider:
         base_url=host,
         state_file=os.environ.get("MCP_OAUTH_STATE_FILE", str(DEFAULT_STATE_FILE)),
         audit_file=os.environ.get("MCP_AUDIT_FILE", str(DEFAULT_AUDIT_FILE)),
+        enroll_file=os.environ.get("MCP_OAUTH_ENROLL_FILE", str(DEFAULT_ENROLL_FILE)),
         allow_local_redirects=os.environ.get("MCP_OAUTH_ALLOW_LOCAL_REDIRECT", "") == "1",
     )

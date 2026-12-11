@@ -309,6 +309,7 @@ Biến môi trường chính:
 | `MCP_SERVER_NAME` | `Solo-Code-ReadLocal` | `serverInfo.name` |
 | `MCP_ROOTS_FILE` | `mcp-server/roots.json` | Danh sách thư mục thêm |
 | `MCP_OAUTH_MAX_CLIENTS` | `10` | Số client DCR tối đa; vượt → 403 + audit |
+| `MCP_OAUTH_REFRESH_TTL_DAYS` | `30` | TTL refresh token; hết hạn phải liên kết lại |
 | `MCP_MENTION` | `@Solo-Code-ReadLocal` | Mention trong prompt packer/ledger |
 | `NEON_BRIDGE_HOME` | `<repo>/runtime_data` | Nơi lưu turns/ledger/log |
 | `NEON_LOG_LEVEL` | `info` | `debug|info|warn|error|silent` |
