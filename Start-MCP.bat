@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableDelayedExpansion
-title LocalReadOnly MCP - Start
+title Solo-Code-MCP MCP - Start
 cd /d "%~dp0"
 
 set "MCP_DIR=%~dp0mcp-server"
@@ -44,7 +44,7 @@ if defined LISTENING (
   echo [i] Server da chay san tren cong %MCP_PORT%.
 ) else (
   echo [1/2] Dang mo MCP server...
-  start "MCP Server - LocalReadOnly" /min cmd /c ""!PY!" "!MCP_DIR!\readonly_mcp.py""
+  start "MCP Server - Solo-Code-MCP" /min cmd /c ""!PY!" "!MCP_DIR!\readonly_mcp.py""
 )
 
 REM --- Tunnel: bo qua neu cloudflared da chay ---

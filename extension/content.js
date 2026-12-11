@@ -252,7 +252,7 @@
 
   function handleMcpPermissionPrompts() {
     const allowRegex = /^(Luôn cho phép|Always allow|Allow always)$/i;
-    const ctxRegex = /(LocalReadOnly|Cho phép Gemini|Allow Gemini|list roots|read file|read code batch|search code|list symbols|git audit)/i;
+    const ctxRegex = /(Solo-Code-MCP|Cho phép Gemini|Allow Gemini|list roots|read file|read code batch|search code|list symbols|git audit)/i;
     const btns = Array.from(document.querySelectorAll('button, [role="button"]'));
     for (const btn of btns) {
       if (!isVisible(btn)) continue;
@@ -410,12 +410,12 @@
 
       const rawPrompt = String(job.finalPrompt || '');
       const cleanPrompt = job.withMcp
-        ? rawPrompt.replace(/^\s*`@?LocalReadOnly`?\s*/i, '').trimStart()
+        ? rawPrompt.replace(/^\s*`@?Solo-Code-MCP`?\s*/i, '').trimStart()
         : rawPrompt;
-      const mcpFallbackText = `@LocalReadOnly ${cleanPrompt}`;
+      const mcpFallbackText = `@Solo-Code-MCP ${cleanPrompt}`;
 
       if (job.withMcp) {
-        pasteIntoEditor(editor, '@LocalReadOnly ');
+        pasteIntoEditor(editor, '@Solo-Code-MCP ');
         await sleep(450);
         const chipOk = Boolean(editor.querySelector('[data-at-mention-chip="true"], .inline-chip'));
         if (chipOk) {

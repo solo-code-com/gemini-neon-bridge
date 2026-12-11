@@ -156,7 +156,7 @@ GEMINI NEON BRIDGE - CLI USAGE:
   --model <neon|carbon|hydro> : Target Gemini Web model (default: neon)
   --thinking <high|med|low>   : Thinking level (default: high)
   --mode <planner|dialectic>  : Master Planner or Dual-Brain Dialectic mode
-  --with-mcp / --no-mcp       : Attach @LocalReadOnly chip (default: --with-mcp)
+  --with-mcp / --no-mcp       : Attach @Solo-Code-MCP chip (default: --with-mcp)
   --transport <auto|extension|playwright> : Delivery transport (default: auto)
   --continue / --new          : Resume sticky session or start a fresh chat
   --cwd <path>                : Project directory for ledger & sticky session

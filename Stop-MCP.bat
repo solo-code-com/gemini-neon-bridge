@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title LocalReadOnly MCP - Stop
+title Solo-Code-MCP MCP - Stop
 
 echo Dang dung MCP server...
 powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'python.exe' -and $_.CommandLine -like '*readonly_mcp.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"

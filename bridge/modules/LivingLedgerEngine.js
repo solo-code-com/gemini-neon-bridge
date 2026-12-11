@@ -64,7 +64,7 @@ class LivingLedgerEngine {
       },
       invariantsAndPitfalls: {
         architecturalInvariants: [
-          'Verify claims against real source files via @LocalReadOnly before planning',
+          'Verify claims against real source files via @Solo-Code-MCP before planning',
           'All state transitions must be backed by compiler/test output'
         ],
         knownPitfalls: []

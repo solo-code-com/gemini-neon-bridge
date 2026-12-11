@@ -11,7 +11,7 @@ const { isExtensionInstalledInProfile, runExtensionAttempt } = require('./Extens
 
 function buildDirective({ mode = 'planner', isContinue = false, withMcp = true }) {
   const mcpClause = withMcp
-    ? 'Use the LocalReadOnly MCP tools (triggered via @LocalReadOnly at the start of the turn: list_roots, list_dir, find_files, read_file_lines, list_symbols, search_code, git_audit) to verify real source files instead of guessing.'
+    ? 'Use the Solo-Code-MCP MCP tools (triggered via @Solo-Code-MCP at the start of the turn: list_roots, list_dir, find_files, read_file_lines, list_symbols, search_code, git_audit) to verify real source files instead of guessing.'
     : 'Reason directly from the prompt context and Web Search.';
 
   if (mode === 'dialectic') {
@@ -623,7 +623,7 @@ class BridgeOrchestrator {
     try {
       await editor.click();
       await page.keyboard.type('@local', { delay: 35 });
-      const option = page.locator('[role="option"], mat-option, [role="menuitem"], .mention-item, gem-menu-item, li').filter({ hasText: /LocalReadOnly/i }).first();
+      const option = page.locator('[role="option"], mat-option, [role="menuitem"], .mention-item, gem-menu-item, li').filter({ hasText: /Solo-Code-MCP/i }).first();
       await option.waitFor({ state: 'visible', timeout: 2500 });
       await option.click();
       await page.waitForTimeout(350);
@@ -640,7 +640,7 @@ class BridgeOrchestrator {
     try {
       return Boolean(await page.evaluate(() => {
         const allowRegex = /^(Luôn cho phép|Always allow|Allow always)$/i;
-        const ctxRegex = /(LocalReadOnly|Cho phép Gemini|Allow Gemini|list roots|read file|search code|list symbols|git audit)/i;
+        const ctxRegex = /(Solo-Code-MCP|Cho phép Gemini|Allow Gemini|list roots|read file|search code|list symbols|git audit)/i;
         for (const btn of document.querySelectorAll('button, [role="button"]')) {
           const rect = btn.getBoundingClientRect();
           if (rect.width <= 0 || rect.height <= 0) continue;

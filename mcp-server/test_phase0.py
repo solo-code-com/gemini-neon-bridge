@@ -141,6 +141,27 @@ def test_read_file_bo_bom_utf8(tmp_path, monkeypatch):
     assert out.startswith("Xin chao")
 
 
+# ------------------------------------------- ten server (serverInfo.name)
+def test_ten_server_mac_dinh_la_solo_code_mcp():
+    assert m.MCP_SERVER_NAME == "Solo-Code-MCP"
+    if hasattr(m.mcp, "name"):  # stub FastMCP khong co thuoc tinh nay
+        assert m.mcp.name == "Solo-Code-MCP"
+
+
+def test_ten_server_doc_duoc_tu_env(monkeypatch):
+    import importlib
+
+    monkeypatch.setenv("MCP_SERVER_NAME", "Ten-Khac")
+    reloaded = importlib.reload(m)
+    try:
+        assert reloaded.MCP_SERVER_NAME == "Ten-Khac"
+        if hasattr(reloaded.mcp, "name"):
+            assert reloaded.mcp.name == "Ten-Khac"
+    finally:
+        monkeypatch.delenv("MCP_SERVER_NAME", raising=False)
+        importlib.reload(m)
+
+
 # ------------------------------------- regression: git ref khong bi injection
 @pytest.mark.parametrize("bad", ["main; rm -rf /", "--upload-pack=evil", "a b", "`id`"])
 def test_git_ref_regex_chan_injection(bad):

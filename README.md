@@ -2,7 +2,7 @@
 
 Bộ công cụ mã nguồn mở giúp:
 1. **Kết nối Gemini Web (`gemini.google.com`) đọc trực tiếp mã nguồn trên máy cá nhân (Chỉ-Đọc / Read-Only)** thông qua giao thức chính chủ **Custom MCP (`Model Context Protocol`)** với chi phí **0đ** (không cần thuê VPS, không cần thẻ Visa/Mastercard).
-2. **Làm cầu nối "Song Não" (`/neon`):** Cho IDE Agent cục bộ (`4 Hydrogen` — context `1M`, chạy compiler/test) đối thoại phản biện chéo với `Gemini 4 Neon Cao` trên Web (tận dụng quota Pro Web, không đốt quota IDE), chạy qua **Chrome Extension MV3 `0%` CDP** để vẫn giữ nguyên quyền gọi `@LocalReadOnly`.
+2. **Làm cầu nối "Song Não" (`/neon`):** Cho IDE Agent cục bộ (`4 Hydrogen` — context `1M`, chạy compiler/test) đối thoại phản biện chéo với `Gemini 4 Neon Cao` trên Web (tận dụng quota Pro Web, không đốt quota IDE), chạy qua **Chrome Extension MV3 `0%` CDP** để vẫn giữ nguyên quyền gọi `@Solo-Code-MCP`.
 
 > **Cảnh báo bảo mật quan trọng:** Vui lòng đọc kỹ [SECURITY.md](./SECURITY.md) và Mục 4 bên dưới trước khi mở đường truyền MCP từ Internet vào máy tính cá nhân.
 
@@ -50,7 +50,7 @@ Gemini Web (Cloud) ──HTTPS──▶ Cloudflare Tunnel ──▶ readonly_mcp
 2. **Bảo mật (xác thực thật, không phải "bí mật"):**
    - **Mặc định — OAuth 2.1 + PKCE (S256) + DCR** do chính `oauth_provider.py` đảm nhận: Gemini tự đăng ký client, tự lấy Bearer token; request không có token hợp lệ bị `401` ở cả `/mcp` lẫn `/.well-known/*` tương ứng. URL `/mcp` vì thế **không cần giữ bí mật**, không cần Cloudflare Access, không cần thẻ quốc tế.
    - **Tuỳ chọn cũ — `MCP_AUTH_MODE=path`:** chỉ dựa vào URL bí mật `/mcp-<48_hex_token>`. Ai biết URL là đọc được, nên chỉ dùng khi thật cần tương thích ngược.
-3. **Bí mật kỹ thuật với Bridge (`0%` CDP):** Gemini Web sẽ vô hiệu hóa Custom MCP nếu phát hiện trình duyệt gắn kênh gỡ lỗi CDP (`Playwright`, `--remote-debugging-port`). Do đó, phần cầu nối `/neon` sử dụng **Chrome Extension MV3** chạy trực tiếp trong Chrome bình thường (`0%` CDP) để vừa gọi được `@LocalReadOnly` vừa giữ Khiên 4 Tầng chống hạ cấp ngầm.
+3. **Bí mật kỹ thuật với Bridge (`0%` CDP):** Gemini Web sẽ vô hiệu hóa Custom MCP nếu phát hiện trình duyệt gắn kênh gỡ lỗi CDP (`Playwright`, `--remote-debugging-port`). Do đó, phần cầu nối `/neon` sử dụng **Chrome Extension MV3** chạy trực tiếp trong Chrome bình thường (`0%` CDP) để vừa gọi được `@Solo-Code-MCP` vừa giữ Khiên 4 Tầng chống hạ cấp ngầm.
 
 ---
 
@@ -118,10 +118,11 @@ Gemini Web (Cloud) ──HTTPS──▶ Cloudflare Tunnel ──▶ readonly_mcp
 ### Bước 4: Gắn vào Gemini Web
 1. Vào **gemini.google.com $\rightarrow$ Tuỳ chỉnh $\rightarrow$ Trình kết nối $\rightarrow$ `+ Tuỳ chỉnh`**.
 2. Dán URL `https://.../mcp` (**để trống 2 ô OAuth** — Gemini tự đăng ký client qua DCR rồi tự chạy luồng OAuth 2.1 + PKCE) $\rightarrow$ xác nhận kết nối.
-3. Trong cửa sổ chat mới, gõ `@LocalReadOnly` (hoặc cài quyền `Luôn cho phép` trong phần *Xem xét quyền*) và thử: *"@LocalReadOnly liệt kê các root và đọc thử README.md"*.
+3. Trong cửa sổ chat mới, gõ `@Solo-Code-MCP` (hoặc cài quyền `Luôn cho phép` trong phần *Xem xét quyền*) và thử: *"@Solo-Code-MCP liệt kê các root và đọc thử README.md"*.
 
 > Kiểm chứng nhanh bằng curl: `curl https://<host>/.well-known/oauth-authorization-server` phải trả JSON có `authorization_endpoint`, `token_endpoint`, `registration_endpoint`; còn `curl -X POST https://<host>/mcp` **không** kèm `Authorization` phải trả **401**.
 > Client/token OAuth được lưu ở `mcp-server/.oauth_state.json` (đã gitignore) nên restart server không phải liên kết lại; mọi sự kiện ghi vào `mcp-server/audit.log`.
+> **Tên `@mention`:** cái bạn gõ trong chat là **tên connector bạn đặt** khi thêm, không phải tên server. Bản này đặt `serverInfo.name = Solo-Code-MCP` (đổi bằng biến môi trường `MCP_SERVER_NAME`), nên connector phải được đặt tên **`Solo-Code-MCP`** thì `@Solo-Code-MCP` mới gợi ý. Đổi tên xong trong Gemini thì reload extension (xem Bước 2).
 
 ### Bước 5 (tuỳ chọn): domain riêng bằng Tunnel token (khi `tunnel login` lỗi)
 
@@ -158,7 +159,7 @@ Nếu `cloudflared tunnel login` báo `Failed to fetch resource` và không tạ
 | `Stop-MCP.bat` | Dừng đúng tiến trình `python readonly_mcp.py` và `cloudflared` (không giết Python khác) |
 
 - Chạy lại `Start-MCP.bat` khi đang chạy thì **không mở trùng**: nó thấy cổng 8091 đã listen và `cloudflared` đã có thì bỏ qua, chỉ kiểm tra lại health.
-- Shortcut ngoài Desktop: **Start MCP (LocalReadOnly)** / **Stop MCP (LocalReadOnly)**.
+- Shortcut ngoài Desktop: **Start MCP (Solo-Code-MCP)** / **Stop MCP (Solo-Code-MCP)**.
 - Nếu health báo `[X]`: mở 2 cửa sổ thu nhỏ để xem lỗi, hoặc kiểm tra DNS + Bot Fight Mode.
 
 ### Bước 7: Thêm thư mục được đọc (không cần restart)

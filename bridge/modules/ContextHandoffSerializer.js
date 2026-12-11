@@ -71,7 +71,7 @@ class ContextHandoffSerializer {
   <INSTRUCTION>
     You are ${modelLabel} taking over an active review/dialectic session for project "${path.basename(this.projectDir)}" after the previous account hit quota or a silent model downgrade.
     Read <PROJECT_STATE_LEDGER> and <RECENT_SESSION_DIGEST> carefully.
-    If @LocalReadOnly is attached, inspect the real source files directly before replying to <ACTIVE_TASK_PROMPT>.
+    If @Solo-Code-MCP is attached, inspect the real source files directly before replying to <ACTIVE_TASK_PROMPT>.
   </INSTRUCTION>
   <PROJECT_STATE_LEDGER>
 ${ledgerXml}

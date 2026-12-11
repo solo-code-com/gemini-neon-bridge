@@ -125,7 +125,12 @@ else:
 AUTH_PROVIDER, AUTH_MODE = _build_auth(MCP_AUTH_MODE)
 MCP_PATH = "/mcp" if AUTH_PROVIDER else f"/mcp-{SECRET_TOKEN}"
 
-mcp = FastMCP(name="LocalReadOnly", auth=AUTH_PROVIDER)
+# Tên server hiển thị cho client (initialize -> serverInfo.name).
+# Gemini Web đặt tên @mention theo tên connector bạn gõ trong UI, nên đổi tên
+# ở đây chỉ ảnh hưởng client mới; connector đã thêm phải sửa/đổi tên trong UI.
+MCP_SERVER_NAME = (os.environ.get("MCP_SERVER_NAME") or "Solo-Code-MCP").strip() or "Solo-Code-MCP"
+
+mcp = FastMCP(name=MCP_SERVER_NAME, auth=AUTH_PROVIDER)
 
 # Khai báo mọi tool là read-only để Gemini hiện badge "Read-only" và giảm ma sát xin quyền.
 READ_ONLY_ANNOTATIONS = {
@@ -569,6 +574,7 @@ if __name__ == "__main__":
     _reload_user_roots()
     secret_path = f"/mcp-{SECRET_TOKEN}"
     print("=" * 60)
+    print(f"Server: {MCP_SERVER_NAME}")
     print("Cac thu muc duoc cap quyen (Read-Only):")
     for alias, path in ALLOWED_DIRS.items():
         status = "OK" if path.exists() else "CHUA TON TAI"
