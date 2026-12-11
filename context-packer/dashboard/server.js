@@ -126,6 +126,16 @@ function tokenMatches(expected, provided) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+function readCookie(req, name) {
+  const raw = String(req.headers.cookie || '');
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === name) return part.slice(idx + 1).trim();
+  }
+  return '';
+}
+
 function tailLines(text, limit) {
   const lines = String(text || '').split(/\r?\n/).filter(Boolean);
   return lines.slice(Math.max(0, lines.length - limit));
@@ -422,12 +432,18 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
       }
     }
 
-    const provided = req.headers['x-dashboard-token'] || url.searchParams.get('token');
+    const provided =
+      req.headers['x-dashboard-token'] ||
+      url.searchParams.get('token') ||
+      readCookie(req, 'dash_token');
     if (!tokenMatches(token, provided)) {
       if (url.pathname === '/api/status') {
         json(401, { error: 'thieu hoac sai token' });
       } else {
-        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.writeHead(403, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store'
+        });
         res.end(
           'Can mo dashboard bang URL co ?token=... (server in ra khi khoi dong).\n' +
             'Token nam trong runtime_data/dashboard_token\n'
@@ -435,6 +451,10 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
       }
       return;
     }
+
+    // Nhớ token bằng cookie loopback để F5 / mở lại "/" không bị 403.
+    // HttpOnly + SameSite=Strict: JS không đọc được, trang ngoài không gửi kèm.
+    res.setHeader('Set-Cookie', `dash_token=${token}; Path=/; HttpOnly; SameSite=Strict`);
 
     try {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {

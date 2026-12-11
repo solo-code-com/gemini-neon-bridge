@@ -375,6 +375,31 @@ test('D.21 gi?i h?n body: 64 KB cho route th??ng, 512 KB cho record', async () =
   }
 });
 
+test('D.22 token được nhớ bằng cookie để F5 không bị 403', async () => {
+  const { server, port } = await startServer();
+  try {
+    const first = await request({ port, pathName: `/?token=${TOKEN}` });
+    assert.strictEqual(first.status, 200);
+    const setCookie = first.headers['set-cookie'][0];
+    assert.match(setCookie, /dash_token=/);
+    assert.match(setCookie, /HttpOnly/);
+    assert.match(setCookie, /SameSite=Strict/);
+
+    const cookie = setCookie.split(';')[0];
+    const second = await request({ port, pathName: '/', headers: { cookie } });
+    assert.strictEqual(second.status, 200);
+
+    const apiWithCookie = await request({ port, pathName: '/api/logs', headers: { cookie } });
+    assert.strictEqual(apiWithCookie.status, 200);
+
+    const wrong = await request({ port, pathName: '/', headers: { cookie: 'dash_token=deadbeef' } });
+    assert.strictEqual(wrong.status, 403);
+    assert.match(wrong.headers['cache-control'], /no-store/);
+  } finally {
+    server.close();
+  }
+});
+
 // ------------------------------------------------------------- Task Inbox
 function writeInboxItem(dir, { id, title, project = '', createdAt, status = 'pending', content }) {
   fs.mkdirSync(dir, { recursive: true });
