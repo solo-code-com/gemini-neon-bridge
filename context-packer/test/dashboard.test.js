@@ -15,6 +15,19 @@ process.env.NEON_LOG_CONSOLE = '0';
 process.env.MCP_INBOX_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-inbox-'));
 // Rỗng để /api/status không gọi mạng tới domain thật.
 process.env.MCP_PUBLIC_HOST = '';
+// Cô lập OAuth state + nhãn tài khoản cho test.
+process.env.MCP_OAUTH_STATE_FILE = path.join(process.env.NEON_BRIDGE_HOME, 'oauth_state.json');
+process.env.MCP_ACCOUNTS_FILE = path.join(process.env.NEON_BRIDGE_HOME, 'accounts.json');
+fs.writeFileSync(process.env.MCP_OAUTH_STATE_FILE, JSON.stringify({
+  clients: {
+    'client-a': { client_name: 'Google', client_id_issued_at: 1765000000 },
+    'client-b': { client_name: 'Google', client_id_issued_at: 1765000100 }
+  },
+  access_tokens: {},
+  refresh_tokens: {},
+  access_to_refresh: {},
+  refresh_to_access: {}
+}), 'utf8');
 
 const dash = require('../dashboard/server');
 
@@ -605,6 +618,97 @@ test('D.23 /?token giữ tab hợp lệ và bỏ tab lạ khi 302', async () => 
   }
 });
 
+// ----------------------------------------------------- Gemini accounts (manual labels)
+test('A.1 /api/accounts trả client mới nhất trước, mặc định quota ok', async () => {
+  const { server, port } = await startServer();
+  try {
+    const res = await request({ port, pathName: `/api/accounts?token=${TOKEN}` });
+    assert.strictEqual(res.status, 200, res.body);
+    const data = JSON.parse(res.body);
+    assert.strictEqual(data.items.length, 2);
+    assert.strictEqual(data.items[0].clientId, 'client-b');
+    assert.strictEqual(data.items[0].quota, 'ok');
+    assert.strictEqual(data.items[0].label, '');
+    assert.ok(data.items[0].issuedAt);
+  } finally {
+    server.close();
+  }
+});
+
+test('A.2 /api/accounts lưu nhãn + quota + resetAt', async () => {
+  const { server, port } = await startServer();
+  try {
+    const resetAt = '2026-12-12T03:00:00.000Z';
+    const res = await postJson(port, '/api/accounts', {
+      clientId: 'client-b',
+      label: 'acc2 - giang@gmail.com',
+      quota: 'limited',
+      resetAt
+    });
+    assert.strictEqual(res.status, 200, res.body);
+
+    assert.ok(fs.existsSync(dash.ACCOUNTS_FILE));
+    const saved = JSON.parse(fs.readFileSync(dash.ACCOUNTS_FILE, 'utf8'));
+    assert.strictEqual(saved['client-b'].label, 'acc2 - giang@gmail.com');
+    assert.strictEqual(saved['client-b'].quota, 'limited');
+
+    const list = JSON.parse((await request({ port, pathName: `/api/accounts?token=${TOKEN}` })).body);
+    const item = list.items.find((i) => i.clientId === 'client-b');
+    assert.strictEqual(item.label, 'acc2 - giang@gmail.com');
+    assert.strictEqual(item.quota, 'limited');
+    assert.strictEqual(item.resetAt, resetAt);
+  } finally {
+    server.close();
+  }
+});
+
+test('A.3 /api/accounts từ chối client lạ, quota sai, nhãn quá dài', async () => {
+  const { server, port } = await startServer();
+  try {
+    const unknown = await postJson(port, '/api/accounts', { clientId: 'khong-co', quota: 'ok' });
+    assert.strictEqual(unknown.status, 400);
+
+    const badQuota = await postJson(port, '/api/accounts', { clientId: 'client-a', quota: 'sai' });
+    assert.strictEqual(badQuota.status, 400);
+
+    const longLabel = await postJson(port, '/api/accounts', {
+      clientId: 'client-a',
+      label: 'x'.repeat(81),
+      quota: 'ok'
+    });
+    assert.strictEqual(longLabel.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('A.4 /api/accounts chặn thiếu token và Origin lạ', async () => {
+  const { server, port } = await startServer();
+  try {
+    const noTokenGet = await request({ port, pathName: '/api/accounts' });
+    assert.strictEqual(noTokenGet.status, 403);
+
+    const noTokenPost = await request({
+      port,
+      method: 'POST',
+      pathName: '/api/accounts',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.strictEqual(noTokenPost.status, 403);
+
+    const badOrigin = await postJson(
+      port,
+      '/api/accounts',
+      { clientId: 'client-a', quota: 'ok' },
+      { origin: 'https://evil.example' }
+    );
+    assert.strictEqual(badOrigin.status, 403);
+  } finally {
+    server.close();
+  }
+});
+
 // ------------------------------------------- polish: id, browse, hand-off
 test('R.1 /api/inbox dùng id theo tên file, bỏ qua meta.id lệch', async () => {
   const { server, port } = await startServer();
@@ -685,6 +789,7 @@ test('R.3 index.html có nút Browse và Inbox-to-Packer', () => {
   assert.match(html, /id="inboxExportHandoff"/);
   assert.match(html, /id="harnessBadge"/);
   assert.match(html, /params\.get\('tab'\)/);
+  assert.match(html, /id="accountsTable"/);
 });
 
 // ----------------------------------------------------- Solo-Code Harness

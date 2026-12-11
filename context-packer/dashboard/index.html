@@ -200,6 +200,20 @@
     </section>
 
     <section>
+      <h2>Tài khoản Gemini <span class="muted" id="accountsNote" style="text-transform:none; letter-spacing:0"></span></h2>
+      <div class="body">
+        <p class="muted" style="font-size:12px; margin-top:0">
+          Google không gửi email cho server. Nhãn dưới đây do bạn tự đặt để phân biệt các tài khoản.
+        </p>
+        <table id="accountsTable">
+          <thead><tr><th>Tài khoản</th><th>Client</th><th>Cấp quyền</th><th>Quota</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="muted" id="accountsMsg" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <section>
       <details>
         <summary>Nhật ký hoạt động (dành cho kỹ thuật)</summary>
         <div class="body">
@@ -604,6 +618,71 @@
     }
   }
 
+  // ------------------------------------------------- Gemini account labels
+  function toLocalInput(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function renderAccounts(items) {
+    const body = $('accountsTable').querySelector('tbody');
+    body.innerHTML = items.map((item) => `
+      <tr data-account-client="${esc(item.clientId)}">
+        <td><input data-acc-label value="${esc(item.label)}" placeholder="acc1 - email@gmail.com" style="width:100%"></td>
+        <td class="muted mono" title="${esc(item.clientId)}">${esc(item.clientId.slice(0, 8))}…</td>
+        <td class="muted mono">${item.issuedAt ? esc(new Date(item.issuedAt).toLocaleString('vi-VN')) : '—'}</td>
+        <td>
+          <select data-acc-quota>
+            <option value="ok"${item.quota === 'ok' ? ' selected' : ''}>Bình thường</option>
+            <option value="limited"${item.quota === 'limited' ? ' selected' : ''}>Hết quota</option>
+          </select>
+          <div class="muted" style="font-size:11px; margin-top:4px">reset lúc
+            <input type="datetime-local" data-acc-reset value="${esc(toLocalInput(item.resetAt))}" style="font-size:11px">
+          </div>
+        </td>
+        <td><button data-save-account>Lưu</button></td>
+      </tr>`).join('');
+
+    const limited = items.filter((i) => i.quota === 'limited'
+      && (!i.resetAt || Date.parse(i.resetAt) > Date.now())).length;
+    $('accountsNote').textContent = limited ? `· ${limited} đang hết quota` : '';
+    $('accountsMsg').textContent = items.length
+      ? `${items.length} client đã cấp quyền`
+      : 'Chưa có client nào';
+  }
+
+  async function loadAccounts() {
+    try {
+      const data = await api('/api/accounts');
+      renderAccounts(data.items || []);
+    } catch (err) {
+      toast('Không đọc được tài khoản: ' + err.message);
+    }
+  }
+
+  async function saveAccountRow(button) {
+    const row = button.closest('[data-account-client]');
+    if (!row) return;
+    const clientId = row.getAttribute('data-account-client');
+    const label = row.querySelector('[data-acc-label]').value.trim();
+    const quota = row.querySelector('[data-acc-quota]').value;
+    const resetRaw = row.querySelector('[data-acc-reset]').value;
+    const resetAt = resetRaw ? new Date(resetRaw).toISOString() : '';
+    try {
+      await api('/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify({ clientId, label, quota, resetAt })
+      });
+      toast('Đã lưu tài khoản');
+      loadAccounts();
+    } catch (err) {
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
   // ------------------------------------------------------- tab 2 render
   function currentCwd() {
     const value = $('packerCwd').value.trim();
@@ -985,6 +1064,11 @@
     if (action) return mutate(action);
     const remove = e.target.getAttribute && e.target.getAttribute('data-remove');
     if (remove) return removeRoot(remove);
+    const saveAccountBtn = e.target.closest && e.target.closest('[data-save-account]');
+    if (saveAccountBtn) {
+      e.stopPropagation();
+      return saveAccountRow(saveAccountBtn);
+    }
     const inboxAct = e.target.closest && e.target.closest('[data-inbox-act]');
     if (inboxAct) {
       e.stopPropagation();
@@ -999,7 +1083,7 @@
     if (inboxRow) return selectInbox(inboxRow.getAttribute('data-inbox-id'));
   });
 
-  $('refresh').addEventListener('click', loadStatus);
+  $('refresh').addEventListener('click', () => { loadStatus(); loadAccounts(); });
   $('copyMcpUrl').addEventListener('click', copyMcpUrl);
   $('addRoot').addEventListener('click', addRoot);
   $('browseRoot').addEventListener('click', browseRoot);
@@ -1036,6 +1120,7 @@
   $('inboxExportHandoff').addEventListener('click', inboxExportHandoff);
   updateInboxButtons();
 
+  loadAccounts();
   // Mo thang tab qua ?tab=packer|inbox (MCP.bat option 7/8).
   const startTab = (params.get('tab') || '').toLowerCase();
   if (startTab === 'packer' || startTab === 'inbox') switchTab(startTab);

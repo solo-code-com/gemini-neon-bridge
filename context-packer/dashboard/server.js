@@ -37,6 +37,12 @@ const INBOX_DIR = process.env.MCP_INBOX_DIR
   ? path.resolve(process.env.MCP_INBOX_DIR)
   : path.join(DATA_ROOT, 'inbox');
 const INBOX_ID_RE = /^[0-9]{8}-[0-9]{6}-[a-z0-9-]+-[0-9a-f]{4}$/;
+const OAUTH_STATE_FILE = process.env.MCP_OAUTH_STATE_FILE
+  ? path.resolve(process.env.MCP_OAUTH_STATE_FILE)
+  : path.join(MCP_DIR, '.oauth_state.json');
+const ACCOUNTS_FILE = process.env.MCP_ACCOUNTS_FILE
+  ? path.resolve(process.env.MCP_ACCOUNTS_FILE)
+  : path.join(DATA_ROOT, 'accounts.json');
 
 // ---------------------------------------------------------------- helpers
 function httpError(status, message) {
@@ -333,6 +339,58 @@ function inboxSummary() {
   };
 }
 
+// ------------------------------------------------ Gemini account labels
+function accountsPayload() {
+  const state = readJson(OAUTH_STATE_FILE) || {};
+  const clients = state.clients || {};
+  const saved = readJson(ACCOUNTS_FILE) || {};
+  const items = Object.entries(clients).map(([clientId, info]) => {
+    const account = saved[clientId] || {};
+    const issued = info && info.client_id_issued_at;
+    return {
+      clientId,
+      clientName: (info && info.client_name) || '',
+      issuedAt: issued ? new Date(Number(issued) * 1000).toISOString() : '',
+      label: account.label || '',
+      quota: account.quota === 'limited' ? 'limited' : 'ok',
+      resetAt: account.resetAt || '',
+      updatedAt: account.updatedAt || ''
+    };
+  });
+  items.sort((a, b) => String(b.issuedAt).localeCompare(String(a.issuedAt)));
+  return { items, accountsFile: ACCOUNTS_FILE };
+}
+
+function saveAccount(payload) {
+  const clientId = String(payload.clientId || '').trim();
+  if (!clientId) throw httpError(400, 'thieu clientId');
+
+  const state = readJson(OAUTH_STATE_FILE) || {};
+  if (!state.clients || !state.clients[clientId]) {
+    throw httpError(400, 'clientId khong ton tai trong .oauth_state.json');
+  }
+
+  const label = String(payload.label || '').trim();
+  if (label.length > 80) throw httpError(400, 'label toi da 80 ky tu');
+
+  const quota = String(payload.quota || 'ok');
+  if (!['ok', 'limited'].includes(quota)) throw httpError(400, `quota khong hop le: ${quota}`);
+
+  const resetAt = String(payload.resetAt || '').trim();
+  if (resetAt && Number.isNaN(Date.parse(resetAt))) throw httpError(400, 'resetAt khong hop le');
+
+  const saved = readJson(ACCOUNTS_FILE) || {};
+  saved[clientId] = {
+    label,
+    quota,
+    resetAt,
+    updatedAt: new Date().toISOString()
+  };
+  writeFileAtomic(ACCOUNTS_FILE, JSON.stringify(saved, null, 2) + '\n');
+  log.info('accounts.update', { clientId, quota, hasLabel: Boolean(label) });
+  return saved[clientId];
+}
+
 function updateInboxStatus(id, status) {
   const file = path.join(INBOX_DIR, `${id}.md`);
   if (!fs.existsSync(file)) return false;
@@ -352,7 +410,7 @@ function updateInboxStatus(id, status) {
 }
 
 function authSummary() {
-  const state = readJson(path.join(MCP_DIR, '.oauth_state.json'));
+  const state = readJson(OAUTH_STATE_FILE);
   if (!state || typeof state !== 'object') {
     return { linked: false, clients: 0, accessTokens: 0, refreshTokens: 0 };
   }
@@ -550,6 +608,11 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
         return;
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/accounts') {
+        json(200, accountsPayload());
+        return;
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/inbox') {
         const status = url.searchParams.get('status') || 'all';
         if (!['all', 'pending', 'done'].includes(status)) {
@@ -615,6 +678,12 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
             ? ['remove', alias]
             : ['add', alias, String(payload.path || '')];
           json(200, { action, alias, ...(await runRootsCli(args)) });
+          return;
+        }
+
+        if (url.pathname === '/api/accounts') {
+          const entry = saveAccount(payload);
+          json(200, { ok: true, clientId: String(payload.clientId || '').trim(), account: entry });
           return;
         }
 
@@ -867,6 +936,8 @@ module.exports = {
   INBOX_DIR,
   readInboxItems,
   inboxSummary,
+  accountsPayload,
+  ACCOUNTS_FILE,
   HOST,
   DEFAULT_PORT
 };
