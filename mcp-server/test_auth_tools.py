@@ -59,6 +59,48 @@ def test_cleanup_khong_xoa_client_con_token_va_khong_co_prefix():
     assert "a-live" in state["access_tokens"]
 
 
+def test_cleanup_keep_newest_chi_giu_n_client_moi():
+    state = {
+        "version": 1,
+        "savedAt": "2026-01-01T00:00:00Z",
+        "clients": {
+            "c-old": {"client_name": "Google", "client_id_issued_at": 1},
+            "c-mid": {"client_name": "Google", "client_id_issued_at": 2},
+            "c-new": {"client_name": "Google", "client_id_issued_at": 3},
+        },
+        "access_tokens": {
+            "a-old": {"client_id": "c-old", "expires_at": 10_000},
+            "a-mid": {"client_id": "c-mid", "expires_at": 10_000},
+            "a-new": {"client_id": "c-new", "expires_at": 10_000},
+        },
+        "refresh_tokens": {
+            "r-old": {"client_id": "c-old"},
+            "r-mid": {"client_id": "c-mid"},
+            "r-new": {"client_id": "c-new"},
+        },
+        "access_to_refresh": {
+            "a-old": "r-old",
+            "a-mid": "r-mid",
+            "a-new": "r-new",
+        },
+        "refresh_to_access": {
+            "r-old": "a-old",
+            "r-mid": "a-mid",
+            "r-new": "a-new",
+        },
+    }
+
+    stats = manage_auth.cleanup_state(state, keep_newest=2, now=5_000)
+
+    assert set(state["clients"]) == {"c-mid", "c-new"}
+    assert set(state["access_tokens"]) == {"a-mid", "a-new"}
+    assert set(state["refresh_tokens"]) == {"r-mid", "r-new"}
+    assert state["access_to_refresh"] == {"a-mid": "r-mid", "a-new": "r-new"}
+    assert stats["clients_removed"] == 1
+    assert stats["access_removed"] == 1
+    assert stats["refresh_removed"] == 1
+
+
 def test_cleanup_giu_access_token_het_han_khi_duoc_yeu_cau():
     state = _state()
     manage_auth.cleanup_state(state, drop_expired_access=False, now=5_000)

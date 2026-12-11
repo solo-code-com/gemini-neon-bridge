@@ -295,7 +295,7 @@ Chi tiết: [SECURITY.md](SECURITY.md).
 | Thêm/xoá thư mục | `Roots.bat` hoặc `manage_roots.py` |
 | Dashboard | `Dashboard.bat` |
 | **Một cửa sổ cho tất cả** | `MCP.bat` — menu 1 Bật / 2 Tắt / 3 Dashboard / 4 Thư mục / 5 Làm mới / 6 Địa chỉ + token / 7 Inbox / 8 Gửi yêu cầu / 9 Dọn client rác; gọi trực tiếp `MCP.bat start\|stop\|dashboard\|roots\|status\|info\|inbox\|packer\|clean-clients` |
-| **Dọn client OAuth** | `MCP.bat 9` (tự dừng – dọn – bật lại) hoặc `mcp-server\.venv\Scripts\python.exe mcp-server\manage_auth.py cleanup --drop-prefix neon-` khi server đã tắt |
+| **Dọn client OAuth** | `MCP.bat 9` (tự dừng – dọn – bật lại) hoặc `mcp-server\.venv\Scripts\python.exe mcp-server\manage_auth.py cleanup --drop-prefix neon- --keep-newest 2` khi server đã tắt |
 | **Mở đúng tab Dashboard** | `http://127.0.0.1:8099/?tab=packer` hoặc `?tab=inbox` (kèm `?token=` nếu chưa có cookie); tab lạ bị bỏ qua |
 | Log | `runtime_data/logs/packer-*.jsonl` (dashboard đọc cả `bridge-*.jsonl` cũ) |
 

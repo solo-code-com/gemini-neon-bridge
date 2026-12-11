@@ -36,8 +36,14 @@ def save_state(path: Path, state: dict) -> None:
         pass
 
 
-def cleanup_state(state: dict, drop_prefixes=(), drop_expired_access=True, now=None) -> dict:
-    """Xoá token hết hạn, client có tên bắt đầu bằng prefix, và client mồ côi."""
+def cleanup_state(
+    state: dict,
+    drop_prefixes=(),
+    drop_expired_access=True,
+    keep_newest=None,
+    now=None,
+) -> dict:
+    """Xoá token hết hạn, client prefix/mồ côi, và (tuỳ chọn) chỉ giữ N client mới nhất."""
     now = time.time() if now is None else now
     stats = {"access_removed": 0, "refresh_removed": 0, "clients_removed": 0}
 
@@ -65,6 +71,16 @@ def cleanup_state(state: dict, drop_prefixes=(), drop_expired_access=True, now=N
     for client_id, info in list(clients.items()):
         name = str((info or {}).get("client_name") or "") if isinstance(info, dict) else ""
         if (prefixes and name.startswith(prefixes)) or client_id not in referenced:
+            clients.pop(client_id, None)
+            stats["clients_removed"] += 1
+
+    if keep_newest is not None and keep_newest >= 0:
+        ordered = sorted(
+            clients.items(),
+            key=lambda kv: ((kv[1] or {}).get("client_id_issued_at") or 0) if isinstance(kv[1], dict) else 0,
+            reverse=True,
+        )
+        for client_id, _info in ordered[keep_newest:]:
             clients.pop(client_id, None)
             stats["clients_removed"] += 1
 
@@ -130,7 +146,10 @@ def cmd_cleanup(args) -> int:
 
     state = load_state(Path(args.state))
     stats = cleanup_state(
-        state, drop_prefixes=args.drop_prefix, drop_expired_access=not args.keep_expired
+        state,
+        drop_prefixes=args.drop_prefix,
+        drop_expired_access=not args.keep_expired,
+        keep_newest=args.keep_newest,
     )
     save_state(Path(args.state), state)
     print(
@@ -157,6 +176,9 @@ def main(argv=None) -> int:
         "--drop-prefix", action="append", default=[], help="xoa client co ten bat dau bang prefix"
     )
     p_clean.add_argument("--keep-expired", action="store_true", help="giu access token da het han")
+    p_clean.add_argument(
+        "--keep-newest", type=int, default=None, help="chi giu N client moi nhat, xoa cac client cu hon"
+    )
     p_clean.add_argument("--force", action="store_true", help="chay ca khi MCP dang mo cong 8091")
     p_clean.set_defaults(func=cmd_cleanup)
 
