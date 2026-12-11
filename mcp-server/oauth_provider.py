@@ -52,6 +52,7 @@ GOOGLE_REDIRECT_PATTERNS: tuple[str, ...] = (
 LOCAL_REDIRECT_PATTERN = r"^http://(?:127\.0\.0\.1|localhost):\d{2,5}/\S*$"
 
 DEFAULT_ACCESS_TOKEN_TTL = 60 * 60
+MAX_CLIENTS = max(1, int(os.environ.get("MCP_OAUTH_MAX_CLIENTS", "10") or "10"))
 
 
 class RedirectNotAllowed(RegistrationError):
@@ -59,6 +60,13 @@ class RedirectNotAllowed(RegistrationError):
 
     def __init__(self, message: str) -> None:
         super().__init__(error="invalid_redirect_uri", error_description=message)
+
+
+class MaxClientsReached(RegistrationError):
+    """DCR mở nhưng không cho phình vô hạn file state."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(error="invalid_client_metadata", error_description=message)
 
 
 class FileBackedOAuthProvider(InMemoryOAuthProvider):
@@ -91,6 +99,7 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         self.state_file = Path(state_file)
         self.audit_file = Path(audit_file)
         self.access_token_ttl = access_token_ttl
+        self.max_clients = MAX_CLIENTS
         self.redirect_patterns = [re.compile(p) for p in GOOGLE_REDIRECT_PATTERNS]
         if allow_local_redirects:
             self.redirect_patterns.append(re.compile(LOCAL_REDIRECT_PATTERN))
@@ -110,6 +119,20 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         if rejected:
             self._audit("register_rejected", client_id=client_info.client_id, redirect_uris=rejected)
             raise RedirectNotAllowed(f"redirect_uri khong duoc phep: {rejected[0]}")
+
+        existing = len(getattr(self, "clients", {}) or {})
+        if existing >= self.max_clients:
+            self._audit(
+                "register_rejected",
+                reason="max_clients",
+                client_id=client_info.client_id,
+                count=existing,
+            )
+            raise MaxClientsReached(
+                f"da dat gioi han {self.max_clients} client. Xoa client cu bang manage_auth.py "
+                "hoac dat MCP_OAUTH_MAX_CLIENTS cao hon."
+            )
+
         await super().register_client(client_info)
         self._save_state()
         self._audit("register", client_id=client_info.client_id, redirect_uris=redirect_uris)

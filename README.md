@@ -294,7 +294,8 @@ Chi tiết: [SECURITY.md](SECURITY.md).
 | Tắt MCP + tunnel | `Stop-MCP.bat` (chỉ tiến trình của repo) |
 | Thêm/xoá thư mục | `Roots.bat` hoặc `manage_roots.py` |
 | Dashboard | `Dashboard.bat` |
-| **Một cửa sổ cho tất cả** | `MCP.bat` — menu 1 Bật / 2 Tắt / 3 Dashboard / 4 Thư mục / 5 Làm mới / 6 Địa chỉ + token / 7 Inbox / 8 Gửi yêu cầu; gọi trực tiếp `MCP.bat start\|stop\|dashboard\|roots\|status\|info\|inbox\|packer` |
+| **Một cửa sổ cho tất cả** | `MCP.bat` — menu 1 Bật / 2 Tắt / 3 Dashboard / 4 Thư mục / 5 Làm mới / 6 Địa chỉ + token / 7 Inbox / 8 Gửi yêu cầu / 9 Dọn client rác; gọi trực tiếp `MCP.bat start\|stop\|dashboard\|roots\|status\|info\|inbox\|packer\|clean-clients` |
+| **Dọn client OAuth** | `MCP.bat 9` (tự dừng – dọn – bật lại) hoặc `mcp-server\.venv\Scripts\python.exe mcp-server\manage_auth.py cleanup --drop-prefix neon-` khi server đã tắt |
 | **Mở đúng tab Dashboard** | `http://127.0.0.1:8099/?tab=packer` hoặc `?tab=inbox` (kèm `?token=` nếu chưa có cookie); tab lạ bị bỏ qua |
 | Log | `runtime_data/logs/packer-*.jsonl` (dashboard đọc cả `bridge-*.jsonl` cũ) |
 
@@ -307,6 +308,7 @@ Biến môi trường chính:
 | `MCP_PORT` | `8091` | Port server nội bộ |
 | `MCP_SERVER_NAME` | `Solo-Code-ReadLocal` | `serverInfo.name` |
 | `MCP_ROOTS_FILE` | `mcp-server/roots.json` | Danh sách thư mục thêm |
+| `MCP_OAUTH_MAX_CLIENTS` | `10` | Số client DCR tối đa; vượt → 403 + audit |
 | `MCP_MENTION` | `@Solo-Code-ReadLocal` | Mention trong prompt packer/ledger |
 | `NEON_BRIDGE_HOME` | `<repo>/runtime_data` | Nơi lưu turns/ledger/log |
 | `NEON_LOG_LEVEL` | `info` | `debug|info|warn|error|silent` |

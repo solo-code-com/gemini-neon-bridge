@@ -15,6 +15,7 @@ if /i "%~1"=="status" goto do_status
 if /i "%~1"=="info" goto do_info
 if /i "%~1"=="inbox" goto do_inbox
 if /i "%~1"=="packer" goto do_packer
+if /i "%~1"=="clean-clients" goto do_clean_clients
 goto menu
 
 :menu
@@ -35,10 +36,11 @@ echo   5. Lam moi trang thai
 echo   6. Xem dia chi ket noi + token Dashboard
 echo   7. Mo Dashboard - Hop thu viec
 echo   8. Mo Dashboard - Gui yeu cau
+echo   9. Don client rac (dung MCP tam thoi)
 echo   0. Thoat
 echo.
 set "CH="
-set /p "CH=Chon [0-8]: "
+set /p "CH=Chon [0-9]: "
 if "%CH%"=="1" goto do_start
 if "%CH%"=="2" goto do_stop
 if "%CH%"=="3" goto do_dashboard
@@ -47,6 +49,7 @@ if "%CH%"=="5" goto menu
 if "%CH%"=="6" goto do_info
 if "%CH%"=="7" goto do_inbox
 if "%CH%"=="8" goto do_packer
+if "%CH%"=="9" goto do_clean_clients
 if "%CH%"=="0" exit /b 0
 goto menu
 
@@ -164,6 +167,17 @@ if defined TOK (
 if "!INTERACTIVE!"=="1" (
   echo Da mo tab !TAB! trong trinh duyet.
   ping -n 3 127.0.0.1 >nul
+  goto menu
+)
+exit /b 0
+
+:do_clean_clients
+echo Dang dung MCP de don client rac...
+call "%~dp0Stop-MCP.bat"
+"%~dp0mcp-server\.venv\Scripts\python.exe" "%~dp0mcp-server\manage_auth.py" cleanup --drop-prefix neon-
+call "%~dp0Start-MCP.bat"
+if "!INTERACTIVE!"=="1" (
+  pause
   goto menu
 )
 exit /b 0
