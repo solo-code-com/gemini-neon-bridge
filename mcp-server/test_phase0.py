@@ -327,3 +327,96 @@ def test_find_files_bo_qua_symlink_tro_toi_file_cam(tmp_path, monkeypatch):
     monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
     found = _raw(m.find_files)(root="workspace", pattern="*", max_depth=3)
     assert "notes.txt" not in found
+
+
+# ------------------------------------------- F-07: list_dir symlink & blocklist
+@pytest.mark.parametrize(
+    "name",
+    ["id_ecdsa", ".pgpass", ".my.cnf", "terraform.tfstate", "vault.kdbx"],
+)
+def test_blocklist_mo_rong_f07(name):
+    assert m._is_blocked_file(Path(name)) is True
+
+
+def test_list_dir_bo_qua_symlink_tro_toi_file_cam(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text("SECRET=1", encoding="utf-8")
+    (tmp_path / "ok.txt").write_text("hello", encoding="utf-8")
+    link = tmp_path / "notes.txt"
+    try:
+        link.symlink_to(tmp_path / ".env")
+    except (OSError, NotImplementedError):
+        pytest.skip("moi truong khong cho tao symlink")
+
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    entries = _raw(m.list_dir)(root="workspace", rel_path=".")
+    assert "ok.txt" in entries
+    assert "notes.txt" not in entries
+
+
+# ------------------------------------------- F-08: Memory DoS & ReDoS
+def test_read_text_capped_khong_nap_het_file_lon(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    big = tmp_path / "big.txt"
+    # Ghi file 6 MB (> MAX_BYTES 100 KB)
+    big.write_bytes(b"A" * (6 * 1024 * 1024))
+
+    monkeypatch.setattr(Path, "read_bytes", lambda self: (_ for _ in ()).throw(AssertionError("khong duoc goi read_bytes()")))
+    out = _raw(m.read_file)("workspace", "big.txt")
+    assert "Da cat bot" in out
+    assert len(out.encode("utf-8")) <= m.MAX_BYTES + 1024
+
+
+def test_read_numbered_slice_khong_nap_het_file_lon(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    big = tmp_path / "big_lines.txt"
+    big.write_bytes((b"line_content_1234567890\n") * 250_000)  # ~6 MB
+
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **kw: (_ for _ in ()).throw(AssertionError("khong duoc goi read_text()")))
+    out = m._read_numbered_slice("workspace", "big_lines.txt", start_line=1, end_line=50)
+    assert "1: line_content_1234567890" in out
+    assert "tep qua lon" in out
+
+    with pytest.raises(ValueError, match="Tep qua lon"):
+        m._read_numbered_slice("workspace", "big_lines.txt", start_line=10, end_line=20)
+
+
+def test_list_symbols_bo_qua_file_lon_hon_5mb(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    big = tmp_path / "big.py"
+    big.write_bytes(b"# comment\n" * 600_000)  # ~6 MB
+
+    with pytest.raises(ValueError, match="Tep qua lon"):
+        _raw(m.list_symbols)(root="workspace", rel_path="big.py")
+
+
+def test_search_code_gioi_han_query_va_bo_qua_file_10mb(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "small.py").write_text("target_token = 1\n", encoding="utf-8")
+    huge = tmp_path / "huge.log"
+    huge.write_bytes(b"target_token\n" * 1_000_000)  # ~13 MB
+
+    with pytest.raises(ValueError, match="toi da 120"):
+        _raw(m.search_code)(root="workspace", query="x" * 121)
+
+    hits = _raw(m.search_code)(root="workspace", query="target_token")
+    files = {h["file"] for h in hits}
+    assert "small.py" in files
+    assert "huge.log" not in files
+
+
+def test_search_code_dung_khi_qua_deadline(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "a.py").write_text("needle\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("needle\n", encoding="utf-8")
+
+    # Gia lap thoi gian troi nhanh sau lan doc dau tien
+    calls = {"n": 0}
+
+    def fake_monotonic():
+        calls["n"] += 1
+        return 0.0 if calls["n"] <= 2 else 10.0
+
+    monkeypatch.setattr(m.time, "monotonic", fake_monotonic)
+    hits = _raw(m.search_code)(root="workspace", query="needle")
+    assert len(hits) == 1
+    assert hits[0]["file"] == "a.py"

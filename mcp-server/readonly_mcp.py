@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import subprocess
+import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -110,6 +111,7 @@ BLOCKED_NAMES = {
     ".secret_key",
     "id_rsa",
     "id_ed25519",
+    "id_ecdsa",
     "secrets.json",
     "credentials.json",
     "dashboard_token",
@@ -122,8 +124,10 @@ BLOCKED_NAMES = {
     ".pypirc",
     ".netrc",
     ".git-credentials",
+    ".pgpass",
+    ".my.cnf",
 }
-BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx"}
+BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".tfstate", ".kdbx"}
 
 # Trang thai OAuth co the doi ten/vi tri qua MCP_OAUTH_STATE_FILE. Chan dung
 # canonical path cua file dang duoc cau hinh, khong chi dua vao ten file.
@@ -148,6 +152,11 @@ MAX_BATCH_TARGETS = 10
 MAX_FIND_RESULTS = 300
 MAX_SLICE_LINES = 1000
 DEFAULT_SLICE_LINES = 800
+MAX_SLICE_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_SYMBOL_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_SEARCH_QUERY_CHARS = 120
+MAX_SEARCH_SECONDS = 3.0
 MAX_SYMBOLS = 450
 MAX_SEARCH_HITS = 120
 SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9_./~^][A-Za-z0-9_./~^-]{0,63}$")
@@ -314,8 +323,10 @@ def _is_likely_binary(path: Path) -> bool:
 
 
 def _read_text_capped(path: Path) -> str:
-    data = path.read_bytes()
-    if len(data) > MAX_BYTES:
+    size = path.stat().st_size
+    with path.open("rb") as fh:
+        data = fh.read(MAX_BYTES + 1)
+    if size > MAX_BYTES or len(data) > MAX_BYTES:
         return (
             data[:MAX_BYTES].decode("utf-8-sig", errors="replace")
             + "\n\n[...Da cat bot vi vuot qua 100 KB. Hay dung read_file_lines(root, rel_path, start_line, end_line) de doc tiep tung doan!]"
@@ -357,14 +368,22 @@ def list_roots() -> dict[str, str]:
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def list_dir(root: str = "projects", rel_path: str = ".") -> list[str]:
     """Liet ke tep va thu muc con trong mot thu muc goc (root) duoc cap quyen."""
+    base = _get_root(root)
     target = _safe_path(root, rel_path)
     if not target.is_dir():
         raise ValueError("Duong dan khong phai thu muc.")
-    return sorted(
-        f"{p.name}/" if p.is_dir() else p.name
-        for p in target.iterdir()
-        if not _is_blocked_file(p) and p.name not in IGNORED_DIRS
-    )
+    entries: list[str] = []
+    for p in target.iterdir():
+        if _is_blocked_file(p) or p.name in IGNORED_DIRS:
+            continue
+        try:
+            resolved = p.resolve()
+        except (OSError, RuntimeError):
+            continue
+        if _is_blocked_file(resolved) or not resolved.is_relative_to(base):
+            continue
+        entries.append(f"{p.name}/" if p.is_dir() else p.name)
+    return sorted(entries)
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
@@ -424,6 +443,29 @@ def _read_numbered_slice(
         raise ValueError("Tep nhi phan khong ho tro doc van ban.")
 
     size_bytes = target.stat().st_size
+    if size_bytes > MAX_SLICE_FILE_BYTES:
+        if start_line != 1:
+            raise ValueError(
+                f"Tep qua lon ({size_bytes} bytes > {MAX_SLICE_FILE_BYTES} bytes) de doc theo khoang dong."
+            )
+        read_cap = min(byte_budget, MAX_BYTES) + 4096
+        with target.open("rb") as fh:
+            raw = fh.read(read_cap)
+        lines = raw.decode("utf-8-sig", errors="replace").splitlines()
+        header = f"[File: {rel_path} | Lines 1-{min(len(lines), MAX_SLICE_LINES)} (capped) | {size_bytes} bytes]"
+        numbered: list[str] = [header]
+        total_bytes = len(header.encode("utf-8"))
+        capped_end = min(len(lines), end_line if end_line >= 1 else DEFAULT_SLICE_LINES, MAX_SLICE_LINES)
+        for idx in range(1, capped_end + 1):
+            entry = f"{idx}: {lines[idx - 1]}"
+            entry_bytes = len(entry.encode("utf-8")) + 1
+            if total_bytes + entry_bytes > byte_budget:
+                break
+            numbered.append(entry)
+            total_bytes += entry_bytes
+        numbered.append(f"[...Dung som do tep qua lon ({size_bytes} bytes) hoac vuot gioi han {byte_budget // 1000} KB]")
+        return "\n".join(numbered)
+
     lines = target.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     total = len(lines)
     if total == 0:
@@ -537,6 +579,10 @@ def list_symbols(root: str = "projects", rel_path: str = "", include_private_fn:
         raise ValueError("Tep nhi phan khong ho tro trich ky hieu.")
 
     size_bytes = target.stat().st_size
+    if size_bytes > MAX_SYMBOL_FILE_BYTES:
+        raise ValueError(
+            f"Tep qua lon ({size_bytes} bytes > {MAX_SYMBOL_FILE_BYTES} bytes) khong ho tro trich ky hieu."
+        )
     lines = target.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     suffix = target.suffix.lower()
     symbols: list[dict[str, object]] = []
@@ -603,6 +649,8 @@ def search_code(
     """Tim kiem chuoi hoac regex trong ma nguon/tai lieu (tra ve file, so dong, doan ma)."""
     if not query:
         raise ValueError("Can truyen tham so 'query' khong rong.")
+    if len(query) > MAX_SEARCH_QUERY_CHARS:
+        raise ValueError(f"Tham so 'query' toi da {MAX_SEARCH_QUERY_CHARS} ky tu.")
     limit = max(1, min(max_hits, MAX_SEARCH_HITS))
 
     flags = 0 if case_sensitive else re.IGNORECASE
@@ -625,9 +673,22 @@ def search_code(
         raise ValueError("path_prefix khong ton tai.")
 
     hits: list[dict[str, object]] = []
+    deadline = time.monotonic() + MAX_SEARCH_SECONDS
     for fpath in files_iter:
-        resolved = fpath.resolve()
-        if not resolved.is_relative_to(base) or _is_blocked_file(resolved) or _is_likely_binary(resolved):
+        if time.monotonic() >= deadline:
+            return hits
+        try:
+            resolved = fpath.resolve()
+        except (OSError, RuntimeError):
+            continue
+        if not resolved.is_relative_to(base) or _is_blocked_file(resolved):
+            continue
+        try:
+            if resolved.stat().st_size > MAX_SEARCH_FILE_BYTES:
+                continue
+        except OSError:
+            continue
+        if _is_likely_binary(resolved):
             continue
         rel = str(resolved.relative_to(base)).replace("\\", "/")
         try:
@@ -635,6 +696,8 @@ def search_code(
         except OSError:
             continue
         for idx, line in enumerate(text_lines, start=1):
+            if idx % 500 == 0 and time.monotonic() >= deadline:
+                return hits
             matched = bool(compiled.search(line)) if compiled else (needle in (line if case_sensitive else line.lower()))
             if matched:
                 hits.append({"file": rel, "line": idx, "text": line.strip()[:240]})

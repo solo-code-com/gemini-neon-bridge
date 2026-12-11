@@ -200,6 +200,61 @@ def test_cli_tu_choi_goc_o_dia(tmp_path, monkeypatch):
     assert manage_roots.main(["add", "root", str(Path(Path.cwd().anchor))]) == 1
 
 
+# --------------------------------------------------- F-05 denylist
+def test_validate_tu_choi_home_va_thu_muc_nhay_cam(tmp_path, monkeypatch):
+    fake_home = tmp_path / "fake_home"
+    fake_home.mkdir()
+    monkeypatch.setattr(rc.Path, "home", classmethod(lambda cls: fake_home))
+
+    with pytest.raises(ValueError, match="he thong/nhay cam"):
+        rc.validate_root_path(str(fake_home))
+
+    for sub in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos",
+                ".ssh", ".aws", ".azure", ".cloudflared", ".config", ".local"):
+        d = fake_home / sub
+        d.mkdir()
+        with pytest.raises(ValueError, match="he thong/nhay cam"):
+            rc.validate_root_path(str(d))
+        nested = d / "sub"
+        nested.mkdir()
+        with pytest.raises(ValueError, match="he thong/nhay cam"):
+            rc.validate_root_path(str(nested))
+
+
+def test_validate_tu_choi_thu_muc_he_thong_windows():
+    if os.name != "nt":
+        pytest.skip("Chi chay tren Windows")
+    win_dir = Path(os.environ.get("SystemDrive", "C:") + "\\Windows")
+    if win_dir.exists():
+        with pytest.raises(ValueError, match="he thong/nhay cam"):
+            rc.validate_root_path(str(win_dir))
+
+
+def test_validate_tu_choi_mcp_dir_va_data_root_hai_chieu(tmp_path, monkeypatch):
+    # MCP_DIR va cha/con cua MCP_DIR
+    with pytest.raises(ValueError, match="noi bo MCP/runtime_data"):
+        rc.validate_root_path(str(rc.MCP_DIR))
+    with pytest.raises(ValueError, match="noi bo MCP/runtime_data"):
+        rc.validate_root_path(str(rc.REPO_ROOT))
+    ws = rc.MCP_DIR / "workspace"
+    if ws.exists():
+        with pytest.raises(ValueError, match="noi bo MCP/runtime_data"):
+            rc.validate_root_path(str(ws))
+
+    # DATA_ROOT (NEON_BRIDGE_HOME) va cha/con cua DATA_ROOT
+    custom_data = tmp_path / "parent_dir" / "runtime_data"
+    child_data = custom_data / "inbox"
+    child_data.mkdir(parents=True)
+    monkeypatch.setenv("NEON_BRIDGE_HOME", str(custom_data))
+
+    with pytest.raises(ValueError, match="noi bo MCP/runtime_data"):
+        rc.validate_root_path(str(custom_data))
+    with pytest.raises(ValueError, match="noi bo MCP/runtime_data"):
+        rc.validate_root_path(str(child_data))
+    with pytest.raises(ValueError, match="noi bo MCP/runtime_data"):
+        rc.validate_root_path(str(custom_data.parent))
+
+
 # --------------------------------------------------- bề mặt MCP chỉ đọc
 def test_khong_co_tool_mcp_de_tu_them_quyen():
     """Model không được có đường nào tự thêm root; chỉ file local + CLI."""

@@ -27,6 +27,70 @@ ALIAS_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 RESERVED_ALIASES = {"workspace", "projects"}
 
 
+MCP_DIR = Path(__file__).resolve().parent
+REPO_ROOT = MCP_DIR.parent
+
+_HOME_SENSITIVE_NAMES = (
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Pictures",
+    "Music",
+    "Videos",
+    ".ssh",
+    ".aws",
+    ".azure",
+    ".cloudflared",
+    ".config",
+    ".local",
+)
+
+
+def _get_data_root() -> Path:
+    raw = os.environ.get("NEON_BRIDGE_HOME")
+    target = Path(raw).expanduser() if raw else (REPO_ROOT / "runtime_data")
+    try:
+        return target.resolve()
+    except OSError:
+        return target.absolute()
+
+
+def _is_system_denylisted(path: Path) -> bool:
+    """Kiểm tra thư mục hệ thống / thư mục nhạy cảm trong home sau khi resolve."""
+    try:
+        home = Path.home().resolve()
+    except (OSError, RuntimeError):
+        home = None
+
+    if home is not None:
+        if path == home:
+            return True
+        for name in _HOME_SENSITIVE_NAMES:
+            sensitive = home / name
+            if path == sensitive or path.is_relative_to(sensitive):
+                return True
+
+    if os.name == "nt":
+        sys_drive = (os.environ.get("SystemDrive") or "C:").rstrip("\\/") + "\\"
+        drive_root = Path(sys_drive)
+        for win_dir in (drive_root / "Windows", drive_root / "ProgramData"):
+            if path == win_dir or path.is_relative_to(win_dir):
+                return True
+        # Chặn mọi C:\Program Files* (Program Files, Program Files (x86), ...)
+        if (
+            len(path.parts) >= 2
+            and path.parts[0].casefold() == sys_drive.casefold()
+            and path.parts[1].casefold().startswith("program files")
+        ):
+            return True
+    else:
+        for posix_dir in (Path("/etc"), Path("/usr"), Path("/var")):
+            if path == posix_dir or path.is_relative_to(posix_dir):
+                return True
+
+    return False
+
+
 def validate_root_path(raw) -> Path:
     """Chuẩn hoá + kiểm tra một đường dẫn trước khi cho vào allowlist."""
     text = str(raw or "").strip()
@@ -44,6 +108,15 @@ def validate_root_path(raw) -> Path:
         raise ValueError(f"khong phai thu muc: {path}")
     if len(path.parts) <= 1:
         raise ValueError(f"khong duoc tro vao goc o dia: {path}")
+
+    if _is_system_denylisted(path):
+        raise ValueError(f"khong duoc tro vao thu muc he thong/nhay cam: {path}")
+
+    data_root = _get_data_root()
+    for internal in (MCP_DIR, data_root):
+        if path.is_relative_to(internal) or internal.is_relative_to(path):
+            raise ValueError(f"khong duoc tro vao thu muc noi bo MCP/runtime_data: {path}")
+
     return path
 
 
