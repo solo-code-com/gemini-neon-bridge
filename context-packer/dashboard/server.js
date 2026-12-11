@@ -92,9 +92,19 @@ function latestLogFile() {
   try {
     const files = fs
       .readdirSync(LOG_DIR)
-      .filter((n) => /^bridge-\d{4}-\d{2}-\d{2}\.jsonl$/.test(n))
-      .sort();
-    return files.length ? path.join(LOG_DIR, files[files.length - 1]) : null;
+      // "bridge-" là tên cũ: vẫn đọc được để không mất log trước khi đổi tên.
+      .filter((n) => /^(?:bridge|packer)-\d{4}-\d{2}-\d{2}\.jsonl$/.test(n));
+    let newest = null;
+    let newestMtime = 0;
+    for (const name of files) {
+      const full = path.join(LOG_DIR, name);
+      const { mtimeMs } = fs.statSync(full);
+      if (mtimeMs >= newestMtime) {
+        newestMtime = mtimeMs;
+        newest = full;
+      }
+    }
+    return newest;
   } catch (_) {
     return null;
   }

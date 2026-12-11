@@ -7,19 +7,23 @@
  */
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 const { DATA_ROOT } = require('./paths');
+const { MENTION, makeProjectSlug } = require('./config');
 
 const TURNS_DIR = path.join(DATA_ROOT, 'turns');
 const MAX_STORED_TURNS = 6;
 const MAX_STORED_CHARS = 12000;
 const RECENT_FULL_TURNS = 2;
 const OLDER_TURN_CAP = 3500;
+const MAX_TASK_CHARS = 20000;
+const MAX_GIT_CHARS = 8000;
 
-// Tên connector đọc mã nguồn. Đổi qua MCP_MENTION nếu bạn đặt tên khác trong Gemini.
-const MENTION = (process.env.MCP_MENTION || '@LocalReadOnly').trim();
+function capText(text, max) {
+  const value = String(text ?? '');
+  return value.length > max ? `${value.slice(0, max)}\n... [truncated at ${max} chars]` : value;
+}
 
 const MODE_DIRECTIVES = {
   plan:
@@ -31,10 +35,7 @@ const MODE_DIRECTIVES = {
 };
 
 function makeProjectTurnsFile(projectDir) {
-  const abs = path.resolve(projectDir || process.cwd());
-  const base = (path.basename(abs) || 'root').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
-  const hash = crypto.createHash('sha1').update(abs.toLowerCase()).digest('hex').slice(0, 8);
-  return path.join(TURNS_DIR, `${base}_${hash}.json`);
+  return path.join(TURNS_DIR, `${makeProjectSlug(projectDir)}.json`);
 }
 
 function defaultGitRunner(cwd, args) {
@@ -76,14 +77,11 @@ class PromptPacker {
   }
 
   saveTurns(turns) {
-    try {
-      fs.mkdirSync(path.dirname(this.turnsFile), { recursive: true });
-      fs.writeFileSync(
-        this.turnsFile,
-        JSON.stringify(turns.slice(-MAX_STORED_TURNS), null, 2),
-        'utf8'
-      );
-    } catch (_) { /* ghi lỗi không được làm hỏng prompt */ }
+    fs.mkdirSync(path.dirname(this.turnsFile), { recursive: true });
+    const tmp = `${this.turnsFile}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(turns.slice(-MAX_STORED_TURNS), null, 2), 'utf8');
+    // Ghi xong file tam moi thay the: khong de lai JSON do dang khi crash.
+    fs.renameSync(tmp, this.turnsFile);
   }
 
   recordTurn(role, content) {
@@ -137,7 +135,10 @@ class PromptPacker {
   }
 
   buildPrompt({ mode = 'plan', task = '' } = {}) {
-    const cleanMode = MODE_DIRECTIVES[mode] ? mode : 'plan';
+    if (!Object.prototype.hasOwnProperty.call(MODE_DIRECTIVES, mode)) {
+      throw new Error(`mode khong hop le: ${mode} (dung plan|dialectic)`);
+    }
+    const cleanMode = mode;
     const cleanTask = String(task || '').trim();
     if (!cleanTask) throw new Error('thieu --task');
 
@@ -148,15 +149,15 @@ class PromptPacker {
       `<MODE>${cleanMode}</MODE>`,
       '',
       '<ACTIVE_TASK_PROMPT>',
-      cleanTask,
+      xmlEscape(capText(cleanTask, MAX_TASK_CHARS)),
       '</ACTIVE_TASK_PROMPT>',
       '',
       '<GIT_STATUS_SHORT>',
-      this.gitStatusShort(),
+      xmlEscape(capText(this.gitStatusShort(), MAX_GIT_CHARS)),
       '</GIT_STATUS_SHORT>',
       '',
       '<GIT_DIFF_STAT>',
-      this.gitDiffStat(),
+      xmlEscape(capText(this.gitDiffStat(), MAX_GIT_CHARS)),
       '</GIT_DIFF_STAT>'
     ];
 

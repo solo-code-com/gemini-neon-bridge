@@ -18,7 +18,7 @@ const { LivingLedgerEngine } = require('./modules/LivingLedgerEngine');
 
 const HELP = `pack-prompt — manual context packer cho Gemini Web
 
-  pack   --mode plan|dialectic --cwd <dir> --task "<de bai>" [--clip] [--out <path>]
+  pack   --mode plan|dialectic --cwd <dir> --task "<de bai>" [--clip] [--out <path>] [--force]
   record --role web|ide (--file <path> | --from-clip) --cwd <dir>
   ledger --show | --reset --cwd <dir>
 
@@ -26,11 +26,13 @@ Vi du:
   node context-packer/pack-prompt.js pack --mode plan --cwd . --task "Ra soat kien truc" --clip
   node context-packer/pack-prompt.js record --role web --from-clip --cwd .
   node context-packer/pack-prompt.js ledger --show --cwd .
+
+Ghi chu: --out ghi de can --force; --mode sai bi tu choi; --clip loi chi canh bao.
 `;
 
 function parseArgs(argv) {
   const out = { _: [] };
-  const flags = new Set(['clip', 'from-clip', 'show', 'reset', 'help']);
+  const flags = new Set(['clip', 'from-clip', 'show', 'reset', 'help', 'force']);
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (!arg.startsWith('--')) {
@@ -133,15 +135,31 @@ function cmdPack(args) {
     ? path.resolve(args.out)
     : path.join(DATA_ROOT, 'prompt_ready.md');
 
+  if (args.out && fs.existsSync(outFile) && !args.force) {
+    throw new Error(`${outFile} da ton tai; them --force de ghi de`);
+  }
+
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, prompt, 'utf8');
-
-  let clipped = false;
-  if (args.clip) clipped = copyToClipboard(prompt);
-
   console.log(`Da tao: ${outFile}`);
   console.log(`Do dai: ${prompt.length} ky tu | mode=${args.mode || 'plan'} | cwd=${cwd}`);
-  console.log(clipped ? 'Da copy vao clipboard — dan (Ctrl+V) vao Gemini Web.' : 'Chua copy. Them --clip neu can.');
+
+  let clipped = false;
+  if (args.clip) {
+    // Clipboard co the bi Group Policy / thieu xclip chan: chi canh bao, khong
+    // duoc lam hong ca lenh sau khi file da ghi xong.
+    try {
+      clipped = copyToClipboard(prompt);
+    } catch (err) {
+      console.error(`[CANH BAO] --clip that bai: ${err.message}`);
+    }
+  }
+
+  console.log(
+    clipped
+      ? 'Da copy vao clipboard — dan (Ctrl+V) vao Gemini Web.'
+      : 'Chua copy. Them --clip neu can.'
+  );
   return 0;
 }
 
@@ -164,9 +182,23 @@ function cmdRecord(args) {
   const packer = new PromptPacker({ projectDir: cwd, ledgerEngine: engine });
 
   const total = packer.recordTurn(role, content);
-  const deltaApplied = engine.applyLedgerDeltaFromResponse(content);
+
+  let deltaApplied = false;
+  try {
+    deltaApplied = engine.applyLedgerDeltaFromResponse(content);
+  } catch (err) {
+    console.error(`[CANH BAO] ledger: ${err.message}`);
+  }
+
   if (!deltaApplied) {
-    engine.saveLedger(engine.loadLedger());
+    try {
+      engine.saveLedger(engine.loadLedger());
+    } catch (err) {
+      // Turn da luu, chi ledger loi: bao ro va van tra 0.
+      console.error(`[CANH BAO] khong ghi duoc ledger: ${err.message}`);
+      console.log(`Da luu luot ${role} (tong ${total} luot): ${packer.turnsFile}`);
+      return 0;
+    }
   }
 
   console.log(`Da luu luot ${role} (tong ${total} luot): ${packer.turnsFile}`);

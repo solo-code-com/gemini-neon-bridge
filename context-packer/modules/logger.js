@@ -1,9 +1,9 @@
 /**
- * Structured logging cho bridge: JSONL ghi xuống đĩa + mirror ra console.
+ * Structured logging cho context-packer: JSONL ghi xuống đĩa + mirror ra console.
  *
- * Mục tiêu: khi một job lỗi (E_BRIDGE_203, timeout, quay tài khoản) thì có dấu vết
- * đọc được bằng máy (thời điểm, profile, model, mã lỗi) thay vì chỉ có chữ trên
- * terminal đã cuộn mất. Console được giữ NGUYÊN định dạng cũ nên không đổi UX.
+ * Mục tiêu: khi một lệnh `pack`/`record`/`ledger` gặp lỗi (ghi file, ledger hỏng,
+ * quyền thư mục) thì có dấu vết đọc được bằng máy thay vì chỉ có chữ trên
+ * terminal đã cuộn mất. Console được giữ nguyên định dạng cũ nên không đổi UX.
  *
  * Biến môi trường:
  *   NEON_LOG_LEVEL   debug | info (mặc định) | warn | error | silent
@@ -16,7 +16,7 @@ const path = require('path');
 const { DATA_ROOT } = require('./paths');
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40, silent: 100 };
-const FILE_PREFIX = 'bridge-';
+const FILE_PREFIX = 'packer-';
 const FILE_SUFFIX = '.jsonl';
 
 const config = {

@@ -1,18 +1,8 @@
 const log = require('./logger');
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const { DATA_ROOT } = require('./paths');
-
-// Tên connector đọc mã nguồn, đổi qua MCP_MENTION nếu cần.
-const MENTION = (process.env.MCP_MENTION || '@LocalReadOnly').trim();
-
-function makeProjectSlug(projectDir) {
-  const abs = path.resolve(projectDir || process.cwd());
-  const base = (path.basename(abs) || 'root').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
-  const hash = crypto.createHash('sha1').update(abs.toLowerCase()).digest('hex').slice(0, 8);
-  return `${base}_${hash}`;
-}
+const { MENTION, makeProjectSlug } = require('./config');
 
 class LivingLedgerEngine {
   constructor(ledgerPath = null, projectDir = process.cwd()) {
@@ -23,12 +13,24 @@ class LivingLedgerEngine {
   findDefaultLedgerPath(projectDir = process.cwd()) {
     const absDir = path.resolve(projectDir || process.cwd());
     const cwdLedger = path.join(absDir, 'state_ledger.json');
-    if (fs.existsSync(cwdLedger)) return cwdLedger;
+    if (this._looksLikeOurLedger(cwdLedger)) return cwdLedger;
     const dotLedger = path.join(absDir, '.neon_project_state.json');
-    if (fs.existsSync(dotLedger)) return dotLedger;
+    if (this._looksLikeOurLedger(dotLedger)) return dotLedger;
 
     const slug = makeProjectSlug(absDir);
     return path.join(DATA_ROOT, 'ledger', 'projects', `${slug}.json`);
+  }
+
+  _looksLikeOurLedger(file) {
+    // Chi tai su dung file trong du an neu dung schema cua tool; tranh ghi de
+    // mot state_ledger.json cua nguoi dung khong lien quan.
+    if (!fs.existsSync(file)) return false;
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return Boolean(data && typeof data === 'object' && data.schemaVersion && data.sprintState);
+    } catch (_) {
+      return false;
+    }
   }
 
   getDefaultLedger() {
@@ -80,20 +82,19 @@ class LivingLedgerEngine {
       if (fs.existsSync(this.ledgerPath)) {
         return JSON.parse(fs.readFileSync(this.ledgerPath, 'utf8'));
       }
-    } catch (_) {}
+    } catch (err) {
+      log.warn('[LivingLedgerEngine] ledger hong, dung mac dinh', { path: this.ledgerPath, error: err.message });
+    }
     return this.getDefaultLedger();
   }
 
   saveLedger(ledgerObj) {
-    try {
-      fs.mkdirSync(path.dirname(this.ledgerPath), { recursive: true });
-      ledgerObj.lastUpdatedUtc = new Date().toISOString();
-      const tmp = `${this.ledgerPath}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(ledgerObj, null, 2), 'utf8');
-      fs.renameSync(tmp, this.ledgerPath);
-    } catch (e) {
-      log.warn('[LivingLedgerEngine] Could not save state_ledger.json:', e.message);
-    }
+    fs.mkdirSync(path.dirname(this.ledgerPath), { recursive: true });
+    ledgerObj.lastUpdatedUtc = new Date().toISOString();
+    const tmp = `${this.ledgerPath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(ledgerObj, null, 2), 'utf8');
+    // Nem loi cho caller: khong duoc bao "da luu" khi that bai.
+    fs.renameSync(tmp, this.ledgerPath);
   }
 
   estimateTokens(str) {
@@ -159,33 +160,40 @@ class LivingLedgerEngine {
     const sprint = ledger.sprintState || {};
     const inv = ledger.invariantsAndPitfalls || {};
 
-    const stackStr = Object.entries(env.runtimeStack || {}).map(([k, v]) => `${k}="${v}"`).join(' ');
-    const bannedStr = (env.bannedOrDeprecatedApis || []).map((b) => `    <BANNED>${b}</BANNED>`).join('\n');
+    const esc = (value) =>
+      String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const stackStr = Object.entries(env.runtimeStack || {}).map(([k, v]) => `${esc(k)}="${esc(v)}"`).join(' ');
+    const bannedStr = (env.bannedOrDeprecatedApis || []).map((b) => `    <BANNED>${esc(b)}</BANNED>`).join('\n');
     const regIdentsStr = Object.entries(reg.registeredIdentifiers || {})
-      .map(([k, v]) => `    <IDENTIFIERS type="${k}">${Array.isArray(v) ? v.join(', ') : v}</IDENTIFIERS>`)
+      .map(([k, v]) => `    <IDENTIFIERS type="${esc(k)}">${esc(Array.isArray(v) ? v.join(', ') : v)}</IDENTIFIERS>`)
       .join('\n');
     const filesStr = (reg.coreFileSignatures || [])
-      .map((f) => `    <FILE path="${f.path}" status="${f.status}">${f.exportsSummary}</FILE>`)
+      .map((f) => `    <FILE path="${esc(f.path)}" status="${esc(f.status)}">${esc(f.exportsSummary)}</FILE>`)
       .join('\n');
-    const completedStr = (sprint.completedMilestonesDigest || []).map((m) => `    <MILESTONE>${m}</MILESTONE>`).join('\n');
-    const recentTasksStr = (sprint.recentCompletedTasks || []).map((t) => `    <DONE id="${t.id}">${t.summary}</DONE>`).join('\n');
+    const completedStr = (sprint.completedMilestonesDigest || []).map((m) => `    <MILESTONE>${esc(m)}</MILESTONE>`).join('\n');
+    const recentTasksStr = (sprint.recentCompletedTasks || []).map((t) => `    <DONE id="${esc(t.id)}">${esc(t.summary)}</DONE>`).join('\n');
     const active = sprint.activeTask || {};
-    const activeStr = `    <ACTIVE_TASK id="${active.id || ''}" title="${active.title || ''}">
-      <BLOCKER_OR_CONTEXT>${active.currentBlockerOrContext || 'Normal'}</BLOCKER_OR_CONTEXT>
+    const activeStr = `    <ACTIVE_TASK id="${esc(active.id || '')}" title="${esc(active.title || '')}">
+      <BLOCKER_OR_CONTEXT>${esc(active.currentBlockerOrContext || 'Normal')}</BLOCKER_OR_CONTEXT>
     </ACTIVE_TASK>`;
-    const nextTasksStr = (sprint.nextTasksQueue || []).map((t) => `    <QUEUE_TASK id="${t.id}" priority="${t.priority}">${t.title}</QUEUE_TASK>`).join('\n');
-    const invStr = (inv.architecturalInvariants || []).map((i) => `    <INVARIANT>${i}</INVARIANT>`).join('\n');
-    const pitStr = (inv.knownPitfalls || []).map((p) => `    <PITFALL id="${p.id}" active="${p.active}">${p.symptom} -> ${p.rootCauseAndFix}</PITFALL>`).join('\n');
+    const nextTasksStr = (sprint.nextTasksQueue || []).map((t) => `    <QUEUE_TASK id="${esc(t.id)}" priority="${esc(t.priority)}">${esc(t.title)}</QUEUE_TASK>`).join('\n');
+    const invStr = (inv.architecturalInvariants || []).map((i) => `    <INVARIANT>${esc(i)}</INVARIANT>`).join('\n');
+    const pitStr = (inv.knownPitfalls || []).map((p) => `    <PITFALL id="${esc(p.id)}" active="${esc(p.active)}">${esc(p.symptom)} -> ${esc(p.rootCauseAndFix)}</PITFALL>`).join('\n');
 
-    return `<PROJECT_STATE_LEDGER version="1.0" project="${env.projectName || ''}" domain="${env.domainType || ''}">
+    return `<PROJECT_STATE_LEDGER version="1.0" project="${esc(env.projectName || '')}" domain="${esc(env.domainType || '')}">
   <ENVIRONMENT ${stackStr}>
 ${bannedStr}
   </ENVIRONMENT>
-  <REGISTRY namespace="${reg.namespaceId || ''}">
+  <REGISTRY namespace="${esc(reg.namespaceId || '')}">
 ${regIdentsStr}
 ${filesStr}
   </REGISTRY>
-  <SPRINT id="${sprint.currentSprintId || ''}" goal="${sprint.sprintGoal || ''}">
+  <SPRINT id="${esc(sprint.currentSprintId || '')}" goal="${esc(sprint.sprintGoal || '')}">
 ${completedStr}
 ${recentTasksStr}
 ${activeStr}
@@ -243,11 +251,16 @@ ${pitStr}
         };
       }
 
-      this.saveLedger(ledger);
+      try {
+        this.saveLedger(ledger);
+      } catch (err) {
+        log.warn('[LivingLedgerEngine] khong ghi duoc ledger', { error: err.message });
+        return false;
+      }
       log.info('[LivingLedgerEngine] Updated project ledger from <LEDGER_DELTA>.');
       return true;
     } catch (e) {
-      log.warn('[LivingLedgerEngine] Failed parsing <LEDGER_DELTA>:', e.message);
+      log.warn('[LivingLedgerEngine] Failed parsing <LEDGER_DELTA>', { error: e.message });
       return false;
     }
   }
