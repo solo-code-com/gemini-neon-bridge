@@ -19,5 +19,5 @@ echo Trinh duyet se tu mo. Dong cua so nay = tat dashboard.
 echo KHONG mo port nay ra Internet / Cloudflare Tunnel.
 echo.
 
-node "%~dp0bridge\dashboard\server.js" %*
+node "%~dp0context-packer\dashboard\server.js" %*
 if errorlevel 1 pause

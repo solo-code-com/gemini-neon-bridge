@@ -96,7 +96,6 @@ BLOCKED_NAMES = {
     "id_ed25519",
     "secrets.json",
     "credentials.json",
-    "pool_state.json",
 }
 BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx"}
 BINARY_SUFFIXES = {

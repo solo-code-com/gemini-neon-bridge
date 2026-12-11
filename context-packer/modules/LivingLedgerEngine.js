@@ -4,6 +4,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { DATA_ROOT } = require('./paths');
 
+// Tên connector đọc mã nguồn, đổi qua MCP_MENTION nếu cần.
+const MENTION = (process.env.MCP_MENTION || '@LocalReadOnly').trim();
+
 function makeProjectSlug(projectDir) {
   const abs = path.resolve(projectDir || process.cwd());
   const base = (path.basename(abs) || 'root').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
@@ -64,7 +67,7 @@ class LivingLedgerEngine {
       },
       invariantsAndPitfalls: {
         architecturalInvariants: [
-          'Verify claims against real source files via @Solo-Code-MCP before planning',
+          `${MENTION} (qua connector doc ma nguon) truoc khi lap ke hoach, de xac minh tren file that`,
           'All state transitions must be backed by compiler/test output'
         ],
         knownPitfalls: []

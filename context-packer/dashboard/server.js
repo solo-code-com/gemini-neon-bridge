@@ -26,7 +26,6 @@ const UA =
 
 const MCP_DIR = path.join(REPO_ROOT, 'mcp-server');
 const ROOTS_FILE = process.env.MCP_ROOTS_FILE || path.join(MCP_DIR, 'roots.json');
-const POOL_FILE = path.join(REPO_ROOT, 'bridge', 'config', 'pool_state.json');
 const LOG_DIR = path.join(DATA_ROOT, 'logs');
 
 // ---------------------------------------------------------------- helpers
@@ -205,33 +204,6 @@ function rootsSummary(rootsFile) {
   }).concat(custom);
 }
 
-function poolSummary(poolFile) {
-  const state = readJson(poolFile);
-  if (!state || !Array.isArray(state.profiles)) {
-    return { configured: false, profiles: [] };
-  }
-  const now = Date.now();
-  return {
-    configured: true,
-    activeProfile: state.activeProfileIndex || null,
-    profiles: state.profiles.map((p) => {
-      let remainingMinutes = null;
-      if (p.status === 'COOLDOWN' && p.cooldownUntil) {
-        remainingMinutes = Math.max(0, Math.round((new Date(p.cooldownUntil) - now) / 60000));
-      }
-      return {
-        index: p.index,
-        name: p.name || `Profile ${p.index}`,
-        status: p.status || 'UNKNOWN',
-        account: p.account || null,
-        totalRequests: p.totalRequests || 0,
-        quotaHits: p.quotaHits || 0,
-        remainingMinutes
-      };
-    })
-  };
-}
-
 // ------------------------------------------------------------- side effects
 function runBat(fileName) {
   const full = path.join(REPO_ROOT, fileName);
@@ -351,7 +323,6 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
           tunnel: { running: tunnelUp },
           auth: authSummary(),
           roots: rootsSummary(cfg.rootsFile),
-          pool: poolSummary(POOL_FILE),
           logs: readLogs({ limit: 40 })
         });
         return;
@@ -479,7 +450,6 @@ module.exports = {
   readLogs,
   readEnvLocal,
   rootsSummary,
-  poolSummary,
   HOST,
   DEFAULT_PORT
 };

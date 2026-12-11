@@ -145,17 +145,6 @@
   </section>
 
   <section>
-    <h2>Account pool</h2>
-    <div class="body">
-      <table id="poolTable">
-        <thead><tr><th>#</th><th>Tên</th><th>Trạng thái</th><th>Requests</th><th>Quota hits</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <div class="muted" id="poolEmpty" style="margin-top:8px"></div>
-    </div>
-  </section>
-
-  <section>
     <h2>Log gần nhất</h2>
     <div class="body">
       <div class="row" style="margin-bottom:10px">
@@ -256,20 +245,6 @@
           : `<button class="ghost danger" data-remove="${esc(r.alias)}">Xoá</button>`}</td>
       </tr>
     `).join('');
-
-    const pool = data.pool || { configured: false, profiles: [] };
-    $('poolTable').querySelector('tbody').innerHTML = (pool.profiles || []).map((p) => `
-      <tr>
-        <td>${p.index}</td>
-        <td>${esc(p.name)}</td>
-        <td><span class="tag ${tagClass(p.status)}">${esc(p.status)}</span>
-          ${p.remainingMinutes != null && p.status === 'COOLDOWN'
-            ? `<span class="muted"> ${p.remainingMinutes} phút</span>` : ''}</td>
-        <td>${p.totalRequests}</td>
-        <td>${p.quotaHits}</td>
-      </tr>
-    `).join('');
-    $('poolEmpty').textContent = pool.configured ? '' : 'Chưa có bridge/config/pool_state.json (chưa dùng bridge).';
 
     renderLogs(data.logs || { file: null, records: [] });
   }

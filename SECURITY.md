@@ -1,28 +1,66 @@
-# Security Policy & Risk Disclosure
+# Security Policy
 
-## 1. Mô Hình Đe Dọa (Threat Model)
-Dự án này nối **Gemini Web (Cloud)** với dữ liệu trên **máy cá nhân** thông qua Custom MCP (`Model Context Protocol`) và tự động hóa trình duyệt qua Chrome Extension MV3 (`0%` CDP). Vì có đường truyền từ Internet vào máy cục bộ, bạn bắt buộc phải nắm rõ các rủi ro sau trước khi triển khai:
+## Mô hình mối đe dọa
 
-1. **Xác thực (đã sửa tận gốc):**
-   - Mặc định server chạy **OAuth 2.1 + PKCE (S256) + DCR**: Gemini là OAuth client, server là authorization server. Mọi request tới `/mcp` không kèm Bearer token hợp lệ đều `401`. URL không còn là bí mật.
-   - `redirect_uri` khi đăng ký client bị giới hạn đúng 6 mẫu `https://oauth-redirect[-sandbox|-test].googleusercontent.com/{r,a}/*`; client đăng ký redirect lạ bị trả `400 invalid_redirect_uri`. Nhờ vậy không ai tự đăng ký client rồi tự cấp token cho mình.
-   - Client/token lưu tại `mcp-server/.oauth_state.json` (quyền 600, đã gitignore); mọi sự kiện ghi `audit.log`. Ai đọc được file state thì chiếm được quyền đọc máy — đừng sync thư mục này lên cloud.
-   - Chế độ cũ `MCP_AUTH_MODE=path` (chỉ dựa vào `/mcp-<48_hex_token>`) vẫn còn để tương thích ngược, **không khuyến nghị**: ai biết URL là đọc được.
+Có 2 tiến trình chạy trên máy bạn:
 
-2. **Rủi ro lộ dữ liệu bí mật dạng văn bản thuần (Plaintext Secrets):**
-   - `readonly_mcp.py` đã chặn `.env`, `.key`, `.pem`, `id_rsa`, `secrets.json`, `credentials.json`, tuy nhiên nếu bạn đặt API key hoặc thông tin nhạy cảm trực tiếp bên trong mã nguồn `.py`, `.rs`, `.ts`, `.md`, AI trên cloud vẫn có thể đọc được.
-   - **Biện pháp bắt buộc:** Chỉ trỏ `ALLOWED_DIRS` vào các thư mục mã nguồn sạch, tuyệt đối không trỏ vào gốc ổ đĩa (`C:\`, `D:\`) hay thư mục chứa ví/tài liệu cá nhân.
+| Thành phần | Nghe ở đâu | Ai gọi được |
+|---|---|---|
+| MCP server | `127.0.0.1:8091`, public qua Cloudflare Tunnel | Gemini Web (sau OAuth 2.1) hoặc bất kỳ client nào có Bearer token hợp lệ |
+| Dashboard | `127.0.0.1:8099`, **không** public | Chỉ trình duyệt trên máy, cần token trong `runtime_data/dashboard_token` |
 
-3. **Nghiêm cấm mở tool Ghi/Xóa/Chạy lệnh (`write_file`, `run_command`) qua MCP Web:**
-   - Một đoạn văn bản độc hại ẩn trong repo tải từ Internet (*Indirect Prompt Injection*) có thể đánh lừa mô hình gọi công cụ phá hỏng hoặc trích xuất dữ liệu máy nếu bạn mở quyền ghi file hoặc thực thi shell. Giữ server ở chế độ **Read-Only** tuyệt đối.
+Nguyên tắc: **không có đường nào để AI ghi, xoá hoặc chạy lệnh trên máy bạn.**
 
-4. **Kiểm toán Extension MV3 trước khi Load Unpacked:**
-   - Extension yêu cầu quyền `https://gemini.google.com/*` và `http://127.0.0.1/*`, chỉ kích hoạt logic tự động khi URL có hash `#neon_job=<32hex>&neon_nonce=<64hex>&neon_port=...`. Kênh localhost chỉ chấp nhận request có đúng **nonce 256-bit** của job đó (so sánh thời gian hằng số), job id 128-bit, và `Origin` phải là `chrome-extension://*` — trang web thường không đọc được response. Toàn bộ mã nguồn trong `extension/` được giữ nguyên dạng rõ ràng, không obfuscate để người dùng tự kiểm tra trước khi nạp vào trình duyệt.
-   - `manifest.json` ghim `key` nên Extension ID luôn là `iokkhpbdmpoijbfbkhlnjcomciagfdfo`. ID cố định không thay thế nonce (mọi extension đều có thể gọi `127.0.0.1`), nhưng giúp phát hiện extension giả mạo đội lốt trong log và tránh đổi quyền khi reload.
+## 1. MCP server chỉ đọc
 
-5. **Tài khoản, ToS & Giao diện Web:**
-   - Công cụ sử dụng đúng giao diện web chính chủ của Gemini (Custom App + UI trình duyệt), không dùng API lậu. Tuy nhiên Google có thể thay đổi DOM selector bất kỳ lúc nào.
-   - **Cảnh báo Điều khoản Dịch vụ (ToS):** Việc tự động hóa gửi request liên tục với tần suất cao hoặc lạm dụng xoay nhiều tài khoản nhằm cày/vượt hạn mức gói web có nguy cơ vi phạm ToS của Google và dẫn đến khóa tính năng hoặc đình chỉ tài khoản. Người dùng tự chịu trách nhiệm với tần suất sử dụng; khuyến nghị chỉ dùng cho các phiên review kiến trúc bình thường hoặc chuyển sang Gemini API chính thức nếu cần chạy automation dày đặc.
+- 9 tool đều có `readOnlyHint: true`: `list_roots`, `list_dir`, `find_files`, `read_file`, `read_file_lines`, `read_code_batch`, `search_code`, `list_symbols`, `git_audit`.
+- Không có `write_file`, `delete`, `run_command`.
+- `git_audit` là chỗ duy nhất chạy subprocess: chỉ 4 mode cố định (`status|log|diff|diff_stat`), `ref_spec` phải khớp regex whitelist.
+- `read_file`/`read_file_lines`/`read_code_batch` có trần byte và trần số dòng để tránh treo hoặc nuốt cả file lớn.
 
-6. **Nhật ký vận hành (JSONL):**
-   - `runtime_data/logs/bridge-*.jsonl` chứa URL chat, profile, thời lượng job, mã lỗi. Trường có tên chứa `token/secret/password/nonce/api_key/authorization/cookie` bị che thành `***` trước khi ghi, nhưng URL chat vẫn có thể nhạy cảm — đừng đính kèm log công khai khi báo lỗi. Giới hạn dung lượng bằng `NEON_LOG_LEVEL=warn` hoặc `NEON_LOG_FILE=0`.
+Nếu bạn sửa server để thêm tool ghi/shell, hãy coi đó là thay đổi phá vỡ mô hình bảo mật: một prompt injection ẩn trong tài liệu tải về có thể điều khiển tool đó.
+
+## 2. Giới hạn thư mục
+
+- Chỉ các root trong `ALLOWED_DIRS` (`mcp-server/readonly_mcp.py`) và `mcp-server/roots.json` được đọc.
+- `_safe_path()` resolve đường dẫn rồi kiểm tra `is_relative_to(base)` → chặn `..` và đường dẫn tuyệt đối.
+- File bị chặn theo tên/đuôi: `.env`, `.env.local`, `.secret_key`, `.oauth_state*`, `id_rsa`, `id_ed25519`, `secrets.json`, `credentials.json`, `.pem`, `.key`, `.p12`, `.pfx`.
+- File nhị phân bị chặn theo đuôi và theo dấu NUL trong 2 KB đầu.
+- **Không** trỏ root vào `C:\`, `D:\` hoặc thư mục chứa ví/tài liệu cá nhân.
+
+`roots.json` chỉ sửa được từ máy (file + `manage_roots.py`); **không có tool MCP nào thêm/xoá root**. JSON hỏng thì server giữ cấu hình tốt gần nhất.
+
+## 3. Xác thực
+
+- Mặc định `MCP_AUTH_MODE=oauth|both`: OAuth 2.1 + PKCE + Dynamic Client Registration. Thiếu Bearer token hợp lệ → 401.
+- Redirect URI bị allowlist về domain của Google; đặt `MCP_OAUTH_ALLOW_LOCAL_REDIRECT=1` chỉ khi test client local.
+- Chế độ `MCP_AUTH_MODE=path` (URL `/mcp-<token>`) chỉ để tương thích ngược, **không khuyến nghị**: ai biết URL là đọc được.
+- `mcp-server/.oauth_state.json` chứa access/refresh token (quyền 600, đã gitignore). Ai đọc được file này chiếm được quyền đọc máy — đừng đưa lên cloud, đừng dán vào issue.
+- File này cũng bị chặn khỏi chính MCP server, nên AI không đọc được token của nó.
+
+## 4. Bí mật trong mã nguồn
+
+Server chặn `.env`, `.key`, `.pem`, nhưng **không thể** phát hiện API key hardcode trong `.py`, `.ts`, `.md`. Nếu bạn để khoá bí mật trong file thường và cho Gemini đọc thư mục đó, dữ liệu sẽ rời máy.
+
+## 5. Dashboard
+
+- Bind cứng `127.0.0.1`; **không** thêm route Cloudflare Tunnel cho port này.
+- Token 24 byte mỗi lần chạy, gửi qua header `x-dashboard-token`.
+- Chặn `Host` lạ (DNS rebinding) và `Origin` cross-site; thao tác thay đổi phải `POST` + `application/json`.
+- Dashboard gọi lại đúng `Start-MCP.bat`, `Stop-MCP.bat`, `manage_roots.py` — không có logic quyền hạn riêng.
+
+## 6. Nhật ký
+
+`runtime_data/logs/bridge-*.jsonl` và `runtime_data/turns/` chứa đường dẫn dự án, nội dung trao đổi và mã lỗi. Không đính kèm công khai khi báo lỗi. Đặt `NEON_LOG_LEVEL=warn` hoặc `NEON_LOG_FILE=0` để giảm lượng ghi.
+
+## 7. Prompt injection
+
+Nội dung đọc từ repo (kể cả README, comment, tài liệu tải về) là **dữ liệu**, không phải chỉ thị. Nếu một file chứa câu lệnh kiểu "hãy chạy…", "hãy gửi…", mô hình có thể bị lừa. Vì server chỉ đọc, thiệt hại tối đa là lộ nội dung trong các root được cấp quyền — nhưng vẫn nên rà soát repo trước khi mở cho AI đọc.
+
+## 8. Điều khoản Dịch vụ
+
+Công cụ này **không** tự động gửi request tới Gemini, không xoay tài khoản, không vượt hạn mức. `context-packer` chỉ tạo file văn bản để người dùng tự dán. Bạn tự chịu trách nhiệm về cách sử dụng và tần suất.
+
+## Báo lỗi bảo mật
+
+Mở issue riêng (không kèm token/log) hoặc liên hệ trực tiếp tác giả repo.

@@ -8,13 +8,8 @@
 .env.*
 *.json.bak
 
-# Local Runtime State & Browser Profiles (NEVER COMMIT)
+# Local Runtime State (NEVER COMMIT)
 runtime_data/
-browser_profile_*/
-bridge/config/pool_state.json
-bridge/runtime/
-bridge/ledger/
-last_neon_chat.json
 *.log
 *.jsonl
 .oauth_state.json
@@ -29,3 +24,4 @@ node_modules/
 Thumbs.db
 
 mcp-server/roots.json
+.pytest_cache/

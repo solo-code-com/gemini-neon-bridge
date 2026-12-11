@@ -1,0 +1,16 @@
+{
+  "name": "context-packer",
+  "version": "1.0.0",
+  "description": "Manual context packer for Gemini Web (human-in-the-loop) paired with the Local Read-Only MCP server",
+  "license": "MIT",
+  "bin": {
+    "pack-prompt": "./pack-prompt.js"
+  },
+  "scripts": {
+    "test": "node --test test/packer.test.js",
+    "check": "node --check pack-prompt.js && node --check modules/PromptPacker.js && node --check modules/LivingLedgerEngine.js && node --check modules/logger.js && node --check modules/paths.js && node --check dashboard/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
