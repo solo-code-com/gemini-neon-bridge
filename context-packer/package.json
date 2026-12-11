@@ -1,6 +1,6 @@
 {
   "name": "context-packer",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Manual context packer for Gemini Web (human-in-the-loop) paired with the Local Read-Only MCP server",
   "license": "MIT",
   "bin": {

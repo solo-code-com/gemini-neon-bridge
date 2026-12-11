@@ -69,31 +69,39 @@ if errorlevel 1 (
   echo [i] cloudflared da chay san.
 )
 
-REM --- Doi den khi metadata tra 200 qua domain that ---
+REM --- Doi den khi metadata tra 200 qua domain that (chi oauth/both) ---
 echo.
-echo Dang kiem tra !MCP_PUBLIC_HOST! ...
-set "READY="
-for /l %%I in (1,1,20) do (
-  if not defined READY (
-    powershell -NoProfile -Command "try { $r = Invoke-WebRequest '!MCP_PUBLIC_HOST!/.well-known/oauth-authorization-server' -UseBasicParsing -TimeoutSec 6; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
-    if errorlevel 1 (
-      ping -n 2 127.0.0.1 >nul
-    ) else (
-      set "READY=1"
+set "AUTH_MODE=oauth"
+if defined MCP_AUTH_MODE set "AUTH_MODE=!MCP_AUTH_MODE!"
+
+if /i "!AUTH_MODE!"=="path" (
+  echo   [i] MCP_AUTH_MODE=path: khong kiem tra metadata OAuth.
+  echo       Mo cua so "MCP Server" de lay URL dang /mcp-token roi dan vao Gemini.
+) else (
+  echo Dang kiem tra !MCP_PUBLIC_HOST! ...
+  set "READY="
+  for /l %%I in (1,1,20) do (
+    if not defined READY (
+      powershell -NoProfile -Command "try { $r = Invoke-WebRequest '!MCP_PUBLIC_HOST!/.well-known/oauth-authorization-server' -UseBasicParsing -TimeoutSec 6; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
+      if errorlevel 1 (
+        ping -n 2 127.0.0.1 >nul
+      ) else (
+        set "READY=1"
+      )
     )
   )
-)
 
-echo.
-if defined READY (
-  echo   [OK] Da san sang.
   echo.
-  echo   Dan vao Gemini:  !MCP_PUBLIC_HOST!/mcp
-  echo   De trong 2 o OAuth - Gemini tu dang ky va xac thuc.
-) else (
-  echo   [X] Chua len duoc sau 20 giay.
-  echo       - Mo cua so "MCP Server" / "Cloudflare Tunnel" dang thu nho de xem loi.
-  echo       - Kiem tra DNS cua !MCP_PUBLIC_HOST! va Bot Fight Mode.
+  if defined READY (
+    echo   [OK] Da san sang.
+    echo.
+    echo   Dan vao Gemini:  !MCP_PUBLIC_HOST!/mcp
+    echo   De trong 2 o OAuth - Gemini tu dang ky va xac thuc.
+  ) else (
+    echo   [X] Chua len duoc sau 20 giay.
+    echo       - Mo cua so "MCP Server" / "Cloudflare Tunnel" dang thu nho de xem loi.
+    echo       - Kiem tra DNS cua !MCP_PUBLIC_HOST! va Bot Fight Mode.
+  )
 )
 echo.
 echo   Dung: chay Stop-MCP.bat

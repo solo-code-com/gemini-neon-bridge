@@ -174,6 +174,13 @@ Chi tiết: [SECURITY.md](SECURITY.md).
 
 ---
 
-## 8. Giấy phép
+## 8. Lịch sử & nâng cấp
+
+- [CHANGELOG.md](CHANGELOG.md) — thay đổi theo từng phiên bản.
+- [MIGRATION.md](MIGRATION.md) — nâng cấp từ 1.x lên 2.0.0.
+
+---
+
+## 9. Giấy phép
 
 [MIT](LICENSE). Nếu bạn cần giấy phép khác, thay `LICENSE` và trường `license` trong `context-packer/package.json`.
