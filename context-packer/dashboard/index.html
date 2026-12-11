@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>MCP Dashboard — Solo-Code</title>
+<title>MCP Dashboard — LocalReadOnly</title>
 <style>
   :root {
     --bg: #0f1115; --panel: #161a21; --panel2: #1c222b; --line: #262d38;
@@ -17,7 +17,7 @@
   }
   header {
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-    padding: 14px 20px; border-bottom: 1px solid var(--line);
+    padding: 12px 20px; border-bottom: 1px solid var(--line);
     position: sticky; top: 0; background: rgba(15,17,21,.94); backdrop-filter: blur(6px);
     z-index: 5;
   }
@@ -31,7 +31,15 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); }
   .dot.bad { background: var(--bad); }
+  nav.tabs { display: flex; gap: 6px; padding: 10px 20px 0; border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 57px; z-index: 4; }
+  .tab-btn {
+    font: inherit; padding: 8px 14px; border: 1px solid transparent; border-bottom: none;
+    border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { color: var(--text); background: var(--panel); border-color: var(--line); }
   main { padding: 18px 20px 40px; max-width: 1200px; margin: 0 auto; }
+  .hidden { display: none !important; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; }
   section > h2 {
     margin: 0; padding: 11px 14px; font-size: 12px; font-weight: 600;
@@ -57,11 +65,12 @@
   button.primary { background: #1b3550; border-color: #2b5b86; color: #cfe4ff; }
   button.danger { background: #3a1c1f; border-color: #5c2a2f; color: #ffd9dc; }
   button.ghost { background: transparent; }
-  input, select {
+  input, select, textarea {
     font: inherit; padding: 6px 10px; border-radius: 7px;
     border: 1px solid var(--line); background: #10141a; color: var(--text);
   }
-  input:focus, select:focus { outline: 1px solid #2b5b86; }
+  textarea { width: 100%; resize: vertical; line-height: 1.45; }
+  input:focus, select:focus, textarea:focus { outline: 1px solid #2b5b86; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
   .kv { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
@@ -78,11 +87,20 @@
   .lvl.debug { background: #1a1a22; color: #8b8bb0; }
   .msg { flex: 1; word-break: break-word; }
   .evt { color: #9ad0b4; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 4px; }
+  .counter { font-size: 11.5px; color: var(--muted); }
+  .counter.over { color: var(--bad); }
+  .turns { display: flex; flex-direction: column; gap: 8px; }
+  .turn { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .turn .head { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+  .turn .snippet { color: var(--muted); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  details pre { max-height: 320px; overflow: auto; background: #0c0f14; padding: 10px; border-radius: 8px; border: 1px solid var(--line); font-size: 11.5px; }
   #toast {
     position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
     background: #1d2530; border: 1px solid #2f3b4a; color: var(--text);
     padding: 9px 16px; border-radius: 8px; font-size: 12.5px; opacity: 0;
-    pointer-events: none; transition: opacity .2s; max-width: 80vw;
+    pointer-events: none; transition: opacity .2s; max-width: 80vw; z-index: 20;
   }
   #toast.show { opacity: 1; }
   .banner {
@@ -105,62 +123,149 @@
   <button class="ghost" id="refresh">Làm mới</button>
 </header>
 
+<nav class="tabs">
+  <button class="tab-btn active" data-tab="mcp">Quản trị MCP</button>
+  <button class="tab-btn" data-tab="packer">Context Packer</button>
+</nav>
+
 <main>
-  <div class="banner">
-    Chỉ chạy trên <code>127.0.0.1</code>. Không mở port này qua Cloudflare Tunnel.
-    Token phiên nằm trong <code>runtime_data/dashboard_token</code> và tab này.
+  <div id="tab-mcp" class="tab-panel">
+    <div class="banner">
+      Chỉ chạy trên <code>127.0.0.1</code>. Không mở port này qua Cloudflare Tunnel.
+      Token phiên nằm trong <code>runtime_data/dashboard_token</code> và tab này.
+    </div>
+
+    <section>
+      <h2>Điều khiển</h2>
+      <div class="body">
+        <div class="row">
+          <button class="primary" data-action="start">Start MCP</button>
+          <button class="danger" data-action="stop">Stop MCP</button>
+          <span class="muted" id="actionMsg"></span>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Trạng thái</h2>
+      <div class="body grid" id="statusGrid"></div>
+    </section>
+
+    <section>
+      <h2>Thư mục được đọc</h2>
+      <div class="body">
+        <table id="rootsTable">
+          <thead><tr><th>Alias</th><th>Đường dẫn</th><th>Trạng thái</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="row" style="margin-top:12px">
+          <input id="rootAlias" placeholder="alias (vd docs)" size="14" />
+          <input id="rootPath" placeholder="D:\Tailieu" size="42" />
+          <button class="primary" id="addRoot">Thêm</button>
+          <span class="muted">Chọn thư mục bằng hộp thoại: chạy <code>Roots.bat</code></span>
+        </div>
+        <div class="muted" id="rootMsg" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Log gần nhất</h2>
+      <div class="body">
+        <div class="row" style="margin-bottom:10px">
+          <select id="logLevel">
+            <option value="">Tất cả level</option>
+            <option value="info">info</option>
+            <option value="warn">warn</option>
+            <option value="error">error</option>
+          </select>
+          <input id="logEvent" placeholder="lọc event (vd packer.pack)" size="26" />
+          <button id="reloadLogs">Tải log</button>
+          <span class="muted mono" id="logFile"></span>
+        </div>
+        <div id="logs"></div>
+      </div>
+    </section>
   </div>
 
-  <section>
-    <h2>Điều khiển</h2>
-    <div class="body">
-      <div class="row">
-        <button class="primary" data-action="start">Start MCP</button>
-        <button class="danger" data-action="stop">Stop MCP</button>
-        <span class="muted" id="actionMsg"></span>
+  <div id="tab-packer" class="tab-panel hidden">
+    <section>
+      <h2>Chọn dự án</h2>
+      <div class="body">
+        <div class="row">
+          <input id="packerCwd" list="cwdOptions" placeholder="F:\Project\MyApp" size="52" />
+          <datalist id="cwdOptions"></datalist>
+          <button class="primary" id="loadPacker">Tải trạng thái</button>
+          <span class="tag" id="turnsBadge">0/6 lượt</span>
+        </div>
+        <div class="muted" style="margin-top:8px">git status --short</div>
+        <pre class="mono muted" id="packerGit" style="margin:6px 0 0; white-space:pre-wrap; max-height:140px; overflow:auto">(chưa tải)</pre>
+        <div class="muted mono" id="packerLedgerPath" style="margin-top:8px"></div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section>
-    <h2>Trạng thái</h2>
-    <div class="body grid" id="statusGrid"></div>
-  </section>
-
-  <section>
-    <h2>Thư mục được đọc</h2>
-    <div class="body">
-      <table id="rootsTable">
-        <thead><tr><th>Alias</th><th>Đường dẫn</th><th>Trạng thái</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <div class="row" style="margin-top:12px">
-        <input id="rootAlias" placeholder="alias (vd docs)" size="14" />
-        <input id="rootPath" placeholder="D:\Tailieu" size="42" />
-        <button class="primary" id="addRoot">Thêm</button>
-        <span class="muted">Chọn thư mục bằng hộp thoại: chạy <code>Roots.bat</code></span>
+    <section>
+      <h2>1. Đóng gói &amp; Copy prompt</h2>
+      <div class="body">
+        <div class="row" style="margin-bottom:10px">
+          <select id="packMode">
+            <option value="dialectic">dialectic</option>
+            <option value="plan">plan</option>
+          </select>
+          <button class="primary" id="packBtn">Đóng gói &amp; Copy</button>
+          <span class="muted">Prompt bắt đầu bằng <code>@LocalReadOnly</code></span>
+        </div>
+        <div class="field">
+          <label for="packTask">Đề bài</label>
+          <textarea id="packTask" rows="5" maxlength="20000" placeholder="Rà soát kiến trúc tầng auth, chỉ ra lỗ hổng kèm file:line"></textarea>
+          <div class="counter" id="taskCount">0 / 20.000</div>
+        </div>
+        <div class="field">
+          <label for="packPreview">Prompt sẵn sàng dán</label>
+          <textarea id="packPreview" rows="10" readonly placeholder="Bấm Đóng gói để tạo prompt..."></textarea>
+        </div>
+        <div class="row">
+          <button id="copyAgain">Copy lại</button>
+          <span class="muted" id="packMsg"></span>
+        </div>
       </div>
-      <div class="muted" id="rootMsg" style="margin-top:8px"></div>
-    </div>
-  </section>
+    </section>
 
-  <section>
-    <h2>Log gần nhất</h2>
-    <div class="body">
-      <div class="row" style="margin-bottom:10px">
-        <select id="logLevel">
-          <option value="">Tất cả level</option>
-          <option value="info">info</option>
-          <option value="warn">warn</option>
-          <option value="error">error</option>
-        </select>
-        <input id="logEvent" placeholder="lọc event (vd run.settled)" size="26" />
-        <button id="reloadLogs">Tải log</button>
-        <span class="muted mono" id="logFile"></span>
+    <section>
+      <h2>2. Lưu phản hồi &amp; cập nhật Ledger</h2>
+      <div class="body">
+        <div class="row" style="margin-bottom:10px">
+          <select id="recordRole">
+            <option value="web">web (Gemini)</option>
+            <option value="ide">ide (bạn)</option>
+          </select>
+          <button id="pasteBtn">Dán từ Clipboard</button>
+          <button class="primary" id="recordBtn">Lưu lượt &amp; Cập nhật Ledger</button>
+          <span class="muted" id="recordMsg"></span>
+        </div>
+        <div class="field">
+          <label for="recordText">Nội dung phản hồi</label>
+          <textarea id="recordText" rows="8" placeholder="Dán phản hồi của Gemini (có thể kèm khối <LEDGER_DELTA>)"></textarea>
+        </div>
       </div>
-      <div id="logs"></div>
-    </div>
-  </section>
+    </section>
+
+    <section>
+      <h2>3. Ledger &amp; Turns</h2>
+      <div class="body">
+        <div class="grid" id="ledgerSummary"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="danger" id="resetLedger">Đặt lại Ledger</button>
+          <span class="muted" id="ledgerMsg"></span>
+        </div>
+        <details style="margin-top:14px">
+          <summary class="muted">JSON thô của ledger</summary>
+          <pre class="mono" id="ledgerRaw">(chưa tải)</pre>
+        </details>
+        <h3 style="font-size:12px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:18px 0 8px">Lượt gần nhất</h3>
+        <div class="turns" id="turnsList"><div class="muted">(chưa tải)</div></div>
+      </div>
+    </section>
+  </div>
 </main>
 
 <div id="toast"></div>
@@ -177,6 +282,9 @@
 
   const $ = (id) => document.getElementById(id);
   const dot = (el, state) => { el.className = 'dot ' + state; };
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
 
   let toastTimer = null;
   function toast(text) {
@@ -193,24 +301,42 @@
     const res = await fetch(path, { ...options, headers });
     let data = null;
     try { data = await res.json(); } catch (_) { data = null; }
-    if (!res.ok) {
-      const msg = (data && data.error) || `HTTP ${res.status}`;
-      throw new Error(msg);
-    }
+    if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
     return data;
   }
 
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-  ));
+  // ------------------------------------------------------------- tabs
+  let lastStatus = null;
+  let packerState = null;
 
-  function tagClass(status) {
-    if (status === 'READY' || status === 'OK') return 'ok';
-    if (status === 'COOLDOWN' || status === 'UNCONFIGURED') return 'warn';
-    return 'bad';
+  function switchTab(name) {
+    document.querySelectorAll('.tab-panel').forEach((panel) => {
+      panel.classList.toggle('hidden', panel.id !== 'tab-' + name);
+    });
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === name);
+    });
+    if (name === 'packer') {
+      fillCwdOptions();
+      const saved = $('packerCwd').value || localStorage.getItem('packer_cwd') || '';
+      if (saved) {
+        $('packerCwd').value = saved;
+        loadPackerState();
+      }
+    }
   }
 
-  function renderStatus(data) {
+  function fillCwdOptions() {
+    if (!lastStatus || !Array.isArray(lastStatus.roots)) return;
+    const options = lastStatus.roots
+      .filter((r) => r.exists)
+      .map((r) => `<option value="${esc(r.path)}">${esc(r.alias)}</option>`)
+      .join('');
+    $('cwdOptions').innerHTML = options;
+  }
+
+  // ------------------------------------------------------- tab 1 render
+  function renderHeader(data) {
     const mcp = data.mcp || {};
     const meta = mcp.metadata || {};
     dot($('dotServer'), mcp.running ? 'ok' : 'bad');
@@ -218,7 +344,11 @@
     dot($('dotMeta'), meta.ok ? 'ok' : (meta.status ? 'warn' : 'bad'));
     dot($('dotAuth'), data.auth && data.auth.linked ? 'ok' : 'warn');
     $('hostLabel').textContent = mcp.publicHost || '(chưa cấu hình MCP_PUBLIC_HOST)';
+  }
 
+  function renderTab1(data) {
+    const mcp = data.mcp || {};
+    const meta = mcp.metadata || {};
     const kv = [
       ['MCP server', mcp.running ? `đang chạy :${mcp.port}` : 'không chạy'],
       ['URL cho Gemini', mcp.url || '—'],
@@ -272,7 +402,11 @@
 
   async function loadStatus() {
     try {
-      renderStatus(await api('/api/status'));
+      const data = await api('/api/status');
+      lastStatus = data;
+      renderHeader(data);
+      renderTab1(data);
+      fillCwdOptions();
     } catch (err) {
       toast('Không đọc được trạng thái: ' + err.message);
     }
@@ -308,11 +442,11 @@
 
   async function addRoot() {
     const alias = $('rootAlias').value.trim();
-    const path = $('rootPath').value.trim();
-    if (!alias || !path) return toast('Cần cả alias và đường dẫn');
+    const pathValue = $('rootPath').value.trim();
+    if (!alias || !pathValue) return toast('Cần cả alias và đường dẫn');
     $('rootMsg').textContent = 'đang thêm…';
     try {
-      const res = await api('/api/roots', { method: 'POST', body: JSON.stringify({ alias, path }) });
+      const res = await api('/api/roots', { method: 'POST', body: JSON.stringify({ alias, path: pathValue }) });
       $('rootMsg').textContent = res.ok ? `Đã thêm ${alias}` : (res.error || 'lỗi');
       toast(res.ok ? `Đã thêm ${alias}` : (res.error || 'lỗi'));
       if (res.ok) { $('rootAlias').value = ''; $('rootPath').value = ''; }
@@ -334,7 +468,148 @@
     }
   }
 
+  // ------------------------------------------------------- tab 2 render
+  function currentCwd() {
+    const value = $('packerCwd').value.trim();
+    if (value) localStorage.setItem('packer_cwd', value);
+    return value;
+  }
+
+  function renderPacker(state) {
+    $('turnsBadge').textContent = `${(state.turns || []).length}/6 lượt`;
+    $('packerGit').textContent = state.gitStatus || '(clean)';
+    $('packerLedgerPath').textContent = state.ledgerPath || '';
+
+    const ledger = state.ledger || {};
+    const sprint = ledger.sprintState || {};
+    const active = sprint.activeTask || {};
+    const done = (sprint.recentCompletedTasks || []).slice(-5).reverse();
+    const pitfalls = (ledger.invariantsAndPitfalls || {}).knownPitfalls || [];
+
+    $('ledgerSummary').innerHTML = [
+      ['Active task', `${esc(active.id || '—')} · ${esc(active.title || '—')}`],
+      ['Blocker/context', esc(active.currentBlockerOrContext || '—')],
+      ['Sprint', `${esc(sprint.currentSprintId || '—')} · ${esc(sprint.sprintGoal || '')}`],
+      ['Đã xong (5 gần nhất)', done.length ? done.map((t) => esc(`${t.id}: ${t.summary}`)).join('<br>') : '—'],
+      ['Pitfalls đang mở', pitfalls.length ? pitfalls.map((p) => esc(p.symptom || '')).join('<br>') : '—']
+    ].map(([k, v]) => `<div class="kv"><div class="k">${esc(k)}</div><div class="v" style="font-size:13px">${v}</div></div>`).join('');
+
+    $('ledgerRaw').textContent = JSON.stringify(ledger, null, 2);
+
+    const turns = (state.turns || []).slice(-6).reverse();
+    $('turnsList').innerHTML = turns.length
+      ? turns.map((t) => `
+          <div class="turn">
+            <div class="head">
+              <span class="tag ${t.role === 'web' ? 'ok' : 'warn'}">${esc(t.role)}</span>
+              <span class="muted mono">${esc(new Date(t.timestamp).toLocaleString('vi-VN'))}</span>
+            </div>
+            <div class="snippet">${esc(String(t.content || '').slice(0, 240))}${String(t.content || '').length > 240 ? '…' : ''}</div>
+          </div>`).join('')
+      : '<div class="muted">Chưa có lượt nào.</div>';
+  }
+
+  async function loadPackerState() {
+    const cwd = currentCwd();
+    if (!cwd) return toast('Chọn hoặc nhập thư mục dự án trước');
+    try {
+      packerState = await api('/api/packer/state?cwd=' + encodeURIComponent(cwd));
+      renderPacker(packerState);
+      $('packerCwd').value = packerState.cwd;
+    } catch (err) {
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) { /* rơi xuống fallback */ }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    area.remove();
+    return ok;
+  }
+
+  async function doPack() {
+    const cwd = currentCwd();
+    if (!cwd) return toast('Chọn thư mục dự án trước');
+    const task = $('packTask').value;
+    if (!task.trim()) return toast('Nhập đề bài trước');
+    $('packMsg').textContent = 'đang đóng gói…';
+    try {
+      const res = await api('/api/packer/pack', {
+        method: 'POST',
+        body: JSON.stringify({ cwd, mode: $('packMode').value, task })
+      });
+      $('packPreview').value = res.prompt;
+      const copied = await copyText(res.prompt);
+      $('packMsg').textContent = `${res.chars} ký tự` + (res.outFile ? ` · ${res.outFile}` : '');
+      toast(copied ? 'Đã đóng gói và copy — dán (Ctrl+V) vào Gemini' : 'Đã đóng gói, nhưng chưa copy được (bấm Copy lại)');
+    } catch (err) {
+      $('packMsg').textContent = '';
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
+  async function doRecord() {
+    const cwd = currentCwd();
+    if (!cwd) return toast('Chọn thư mục dự án trước');
+    const content = $('recordText').value;
+    if (!content.trim()) return toast('Dán nội dung phản hồi trước');
+    $('recordMsg').textContent = 'đang lưu…';
+    try {
+      const res = await api('/api/packer/record', {
+        method: 'POST',
+        body: JSON.stringify({ cwd, role: $('recordRole').value, content })
+      });
+      $('recordText').value = '';
+      $('recordMsg').textContent = `${res.totalTurns} lượt` + (res.deltaApplied ? ' · đã áp dụng ledger delta' : '');
+      toast(res.deltaApplied
+        ? `Đã lưu lượt (${res.totalTurns}) và cập nhật ledger từ <LEDGER_DELTA>`
+        : `Đã lưu lượt (${res.totalTurns})`);
+      loadPackerState();
+    } catch (err) {
+      $('recordMsg').textContent = '';
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
+  async function doPaste() {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text) return toast('Clipboard đang trống');
+      $('recordText').value = text;
+      toast('Đã dán từ clipboard');
+    } catch (_) {
+      toast('Trình duyệt chặn đọc clipboard — dán tay bằng Ctrl+V');
+    }
+  }
+
+  async function doReset() {
+    const cwd = currentCwd();
+    if (!cwd) return toast('Chọn thư mục dự án trước');
+    if (!confirm('Đặt lại ledger về trạng thái mặc định? Dữ liệu sprint hiện tại sẽ mất.')) return;
+    try {
+      await api('/api/packer/ledger/reset', { method: 'POST', body: JSON.stringify({ cwd }) });
+      toast('Đã đặt lại ledger');
+      loadPackerState();
+    } catch (err) {
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
+  // ------------------------------------------------------------- events
   document.addEventListener('click', (e) => {
+    const tab = e.target.getAttribute && e.target.getAttribute('data-tab');
+    if (tab) return switchTab(tab);
     const action = e.target.getAttribute && e.target.getAttribute('data-action');
     if (action) return mutate(action);
     const remove = e.target.getAttribute && e.target.getAttribute('data-remove');
@@ -345,6 +620,26 @@
   $('addRoot').addEventListener('click', addRoot);
   $('reloadLogs').addEventListener('click', loadLogs);
   $('logEvent').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadLogs(); });
+
+  $('loadPacker').addEventListener('click', loadPackerState);
+  $('packBtn').addEventListener('click', doPack);
+  $('copyAgain').addEventListener('click', async () => {
+    const text = $('packPreview').value;
+    if (!text) return toast('Chưa có prompt để copy');
+    toast(await copyText(text) ? 'Đã copy' : 'Không copy được — chọn và Ctrl+C');
+  });
+  $('recordBtn').addEventListener('click', doRecord);
+  $('pasteBtn').addEventListener('click', doPaste);
+  $('resetLedger').addEventListener('click', doReset);
+  $('packTask').addEventListener('input', () => {
+    const len = $('packTask').value.length;
+    $('taskCount').textContent = `${len} / 20.000`;
+    $('taskCount').classList.toggle('over', len > 20000);
+  });
+  $('packerCwd').addEventListener('change', () => {
+    currentCwd();
+    loadPackerState();
+  });
 
   loadStatus();
   setInterval(() => { if (!document.hidden) loadStatus(); }, 6000);

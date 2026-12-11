@@ -16,10 +16,15 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 
 const { REPO_ROOT, DATA_ROOT } = require('../modules/paths');
+const { PromptPacker } = require('../modules/PromptPacker');
+const { LivingLedgerEngine } = require('../modules/LivingLedgerEngine');
+const log = require('../modules/logger');
 
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = 8099;
 const MAX_BODY = 64 * 1024;
+// Phản hồi dán từ Gemini Web có thể dài; riêng record được nới trần.
+const MAX_RECORD_BODY = 512 * 1024;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -29,6 +34,57 @@ const ROOTS_FILE = process.env.MCP_ROOTS_FILE || path.join(MCP_DIR, 'roots.json'
 const LOG_DIR = path.join(DATA_ROOT, 'logs');
 
 // ---------------------------------------------------------------- helpers
+function httpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function resolveProjectDir(rawCwd) {
+  const text = String(rawCwd ?? '').trim();
+  if (!text) throw httpError(400, 'thieu cwd');
+  const abs = path.resolve(text);
+  let stat;
+  try {
+    stat = fs.statSync(abs);
+  } catch (_) {
+    throw httpError(400, `cwd khong ton tai: ${abs}`);
+  }
+  if (!stat.isDirectory()) throw httpError(400, `cwd khong phai thu muc: ${abs}`);
+  return abs;
+}
+
+function writeFileAtomic(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, content, 'utf8');
+  fs.renameSync(tmp, file);
+}
+
+function readJsonBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let rejected = false;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      if (rejected) return;
+      size += chunk.length;
+      if (size > limit) {
+        rejected = true;
+        chunks.length = 0;
+        // Không destroy socket: phải còn kênh để trả 413 cho client.
+        reject(httpError(413, 'body qua lon'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!rejected) resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', reject);
+  });
+}
+
 function readEnvLocal() {
   const out = {};
   try {
@@ -348,27 +404,32 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
         return;
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/packer/state') {
+        const cwd = resolveProjectDir(url.searchParams.get('cwd'));
+        const engine = new LivingLedgerEngine(null, cwd);
+        const packer = new PromptPacker({ projectDir: cwd, ledgerEngine: engine });
+        json(200, {
+          cwd,
+          ledgerPath: engine.ledgerPath,
+          ledger: engine.loadLedger(),
+          turnsFile: packer.turnsFile,
+          turns: packer.loadTurns(),
+          gitStatus: packer.gitStatusShort(),
+          gitDiffStat: packer.gitDiffStat()
+        });
+        return;
+      }
+
       if (req.method === 'POST') {
         const type = String(req.headers['content-type'] || '');
         if (!type.includes('application/json')) {
           json(415, { error: 'can application/json' });
           return;
         }
-        const body = await new Promise((resolve, reject) => {
-          let size = 0;
-          const chunks = [];
-          req.on('data', (chunk) => {
-            size += chunk.length;
-            if (size > MAX_BODY) {
-              reject(new Error('body qua lon'));
-              req.destroy();
-              return;
-            }
-            chunks.push(chunk);
-          });
-          req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-          req.on('error', reject);
-        });
+        const body = await readJsonBody(
+          req,
+          url.pathname === '/api/packer/record' ? MAX_RECORD_BODY : MAX_BODY
+        );
 
         let payload = {};
         try {
@@ -399,11 +460,69 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
           json(200, { action, alias, ...(await runRootsCli(args)) });
           return;
         }
+
+        if (url.pathname === '/api/packer/pack') {
+          const cwd = resolveProjectDir(payload.cwd);
+          const mode = String(payload.mode || 'plan');
+          const task = String(payload.task || '');
+          if (!['plan', 'dialectic'].includes(mode)) {
+            throw httpError(400, `mode khong hop le: ${mode}`);
+          }
+          if (!task.trim()) throw httpError(400, 'thieu task');
+
+          const engine = new LivingLedgerEngine(null, cwd);
+          const packer = new PromptPacker({ projectDir: cwd, ledgerEngine: engine });
+          const prompt = packer.buildPrompt({ mode, task });
+
+          let outFile = null;
+          if (payload.saveFile !== false) {
+            outFile = path.join(DATA_ROOT, 'prompt_ready.md');
+            writeFileAtomic(outFile, prompt);
+          }
+          log.info('packer.pack', { mode, cwd, chars: prompt.length });
+          json(200, { ok: true, prompt, chars: prompt.length, outFile, mode, cwd });
+          return;
+        }
+
+        if (url.pathname === '/api/packer/record') {
+          const cwd = resolveProjectDir(payload.cwd);
+          const role = String(payload.role || '').trim().toLowerCase();
+          const content = String(payload.content || '');
+          if (!['web', 'ide'].includes(role)) {
+            throw httpError(400, `role khong hop le: ${role}`);
+          }
+          if (!content.trim()) throw httpError(400, 'thieu content');
+
+          const engine = new LivingLedgerEngine(null, cwd);
+          const packer = new PromptPacker({ projectDir: cwd, ledgerEngine: engine });
+          const totalTurns = packer.recordTurn(role, content);
+          const deltaApplied = engine.applyLedgerDeltaFromResponse(content);
+          if (!deltaApplied) engine.saveLedger(engine.loadLedger());
+
+          log.info('packer.record', { role, cwd, totalTurns, deltaApplied });
+          json(200, {
+            ok: true,
+            totalTurns,
+            deltaApplied,
+            turnsFile: packer.turnsFile,
+            ledger: engine.loadLedger()
+          });
+          return;
+        }
+
+        if (url.pathname === '/api/packer/ledger/reset') {
+          const cwd = resolveProjectDir(payload.cwd);
+          const engine = new LivingLedgerEngine(null, cwd);
+          engine.saveLedger(engine.getDefaultLedger());
+          log.info('packer.ledger_reset', { cwd });
+          json(200, { ok: true, ledgerPath: engine.ledgerPath, ledger: engine.loadLedger() });
+          return;
+        }
       }
 
       json(404, { error: 'khong co endpoint' });
     } catch (err) {
-      json(500, { error: err.message });
+      json(err.status || 500, { error: err.message });
     }
   });
 

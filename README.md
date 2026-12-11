@@ -120,7 +120,10 @@ Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy �
 
 ## 4. Dashboard (chỉ local)
 
-Click **Dashboard.bat** (hoặc `cd context-packer && npm run start:dashboard`) → `http://127.0.0.1:8099`. Xem trạng thái server/tunnel/metadata/connector, start-stop, quản lý thư mục, xem log JSONL.
+Click **Dashboard.bat** (hoặc `cd context-packer && npm run start:dashboard`) → `http://127.0.0.1:8099`. Dashboard có 2 tab:
+
+- **Quản trị MCP:** trạng thái server/tunnel/metadata/connector, Start–Stop, quản lý thư mục đọc, xem log JSONL.
+- **Context Packer:** chọn thư mục dự án (`cwd`), đóng gói prompt và copy vào clipboard, lưu phản hồi (web/ide) kèm cập nhật `<LEDGER_DELTA>`, xem/reset ledger và 6 lượt gần nhất — không cần mở terminal.
 
 Bind cứng loopback, token mỗi lần chạy (`runtime_data/dashboard_token`), chặn `Host`/`Origin` lạ. **Không** public port này.
 
