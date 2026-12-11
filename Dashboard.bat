@@ -11,6 +11,22 @@ if errorlevel 1 (
   exit /b 1
 )
 
+REM Neu dashboard da chay san, chi mo lai bang token hien tai (khong mo instance thu 2).
+set "PORT=8099"
+set "TOKEN_FILE=%~dp0runtime_data\dashboard_token"
+netstat -ano | findstr /R /C:":%PORT% .*LISTENING" >nul 2>nul
+if not errorlevel 1 (
+  if exist "%TOKEN_FILE%" (
+    set /p TOK=<"%TOKEN_FILE%"
+    echo Dashboard da chay tren cong %PORT% - mo lai bang token hien tai.
+    start "" "http://127.0.0.1:%PORT%/?token=!TOK!"
+    exit /b 0
+  )
+  echo [LOI] Cong %PORT% dang bi tien trinh khac chiem.
+  pause
+  exit /b 1
+)
+
 echo ==========================================================
 echo   MCP DASHBOARD - chi chay tren 127.0.0.1
 echo ==========================================================

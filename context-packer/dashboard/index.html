@@ -340,10 +340,23 @@
   async function api(path, options = {}) {
     const headers = { 'x-dashboard-token': token };
     if (options.body) headers['Content-Type'] = 'application/json';
-    const res = await fetch(path, { ...options, headers });
+
+    let res;
+    try {
+      res = await fetch(path, { ...options, headers });
+    } catch (_) {
+      throw new Error('không kết nối được dashboard (đã tắt?). Mở lại bằng Dashboard.bat.');
+    }
+
     let data = null;
     try { data = await res.json(); } catch (_) { data = null; }
-    if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        throw new Error('token sai hoặc dashboard vừa restart. Mở lại bằng Dashboard.bat (hoặc URL mới có ?token=).');
+      }
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
     return data;
   }
 

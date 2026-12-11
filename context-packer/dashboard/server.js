@@ -636,9 +636,12 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
 
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
-      console.error(`[dashboard] Cong ${port} dang bi chiem. Dung: Dashboard.bat voi --port khac.`);
+      console.error(`[dashboard] Cong ${port} dang bi chiem. Dashboard co the dang chay san;`);
+      console.error('  dung Dashboard.bat (se mo lai bang token hien tai) hoac --port=8098.');
+      process.exitCode = 1;
     } else {
       console.error('[dashboard]', err.message);
+      process.exitCode = 1;
     }
   });
 
@@ -662,13 +665,16 @@ function main() {
   const noOpen = args.includes('--no-open');
 
   const token = crypto.randomBytes(24).toString('hex');
-  try {
-    fs.mkdirSync(DATA_ROOT, { recursive: true });
-    fs.writeFileSync(path.join(DATA_ROOT, 'dashboard_token'), token + '\n', { mode: 0o600 });
-  } catch (_) { /* vẫn chạy được, chỉ không lưu token */ }
 
   const server = createServer({ token, port, openBrowser: !noOpen });
   server.listen(port, HOST, () => {
+    // Chỉ ghi token SAU khi bind thành công. Nếu cổng bận, file token của
+    // instance đang chạy phải được giữ nguyên (nếu không, tab đang mở sẽ 401).
+    try {
+      fs.mkdirSync(DATA_ROOT, { recursive: true });
+      fs.writeFileSync(path.join(DATA_ROOT, 'dashboard_token'), token + '\n', { mode: 0o600 });
+    } catch (_) { /* vẫn chạy được, chỉ không lưu token */ }
+
     console.log('='.repeat(58));
     console.log('  MCP DASHBOARD (chi local)');
     console.log('='.repeat(58));
