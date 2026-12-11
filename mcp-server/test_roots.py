@@ -167,9 +167,12 @@ def test_json_hong_giu_cau_hinh_tot_gan_nhat(tmp_path, monkeypatch):
 def test_root_mac_dinh_khong_bi_file_ghi_de(tmp_path, monkeypatch):
     roots_file = tmp_path / "roots.json"
     _use_roots_file(monkeypatch, roots_file)
+    original = m.ALLOWED_DIRS["projects"]
     roots_file.write_text(json.dumps({"projects": str(tmp_path)}), encoding="utf-8")
 
-    assert m._get_root("projects") != tmp_path.resolve()
+    m._reload_user_roots()
+    assert m.ALLOWED_DIRS["projects"] == original
+    assert m.ALLOWED_DIRS["projects"] != tmp_path.resolve()
 
 
 # ------------------------------------------------------------------ CLI
