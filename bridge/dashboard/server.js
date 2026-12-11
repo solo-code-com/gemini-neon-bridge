@@ -1,0 +1,487 @@
+/**
+ * Dashboard quản trị Local MCP — HTTP server chỉ nghe 127.0.0.1.
+ *
+ * Nguyên tắc:
+ *  - Bind cứng 127.0.0.1: KHÔNG bao giờ đưa qua Cloudflare Tunnel.
+ *  - Kiểm tra Host (chặn DNS rebinding), token ngẫu nhiên mỗi lần chạy
+ *    (gửi qua header x-dashboard-token), chỉ POST cho thao tác thay đổi.
+ *  - Không thêm dependency: http/fs/net/https đều có sẵn.
+ */
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const net = require('net');
+const crypto = require('crypto');
+const { spawn, execFile } = require('child_process');
+
+const { REPO_ROOT, DATA_ROOT } = require('../modules/paths');
+
+const HOST = '127.0.0.1';
+const DEFAULT_PORT = 8099;
+const MAX_BODY = 64 * 1024;
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+const MCP_DIR = path.join(REPO_ROOT, 'mcp-server');
+const ROOTS_FILE = process.env.MCP_ROOTS_FILE || path.join(MCP_DIR, 'roots.json');
+const POOL_FILE = path.join(REPO_ROOT, 'bridge', 'config', 'pool_state.json');
+const LOG_DIR = path.join(DATA_ROOT, 'logs');
+
+// ---------------------------------------------------------------- helpers
+function readEnvLocal() {
+  const out = {};
+  try {
+    const raw = fs.readFileSync(path.join(MCP_DIR, '.env.local'), 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+      if (m) out[m[1]] = m[2].trim();
+    }
+  } catch (_) { /* file không bắt buộc */ }
+  return out;
+}
+
+function config() {
+  const env = { ...readEnvLocal(), ...process.env };
+  return {
+    mcpPort: Number(env.MCP_PORT || 8091),
+    publicHost: String(env.MCP_PUBLIC_HOST || '').replace(/\/+$/, ''),
+    rootsFile: env.MCP_ROOTS_FILE || ROOTS_FILE
+  };
+}
+
+function isAllowedHost(hostHeader, port) {
+  const value = String(hostHeader || '').toLowerCase();
+  return [
+    `127.0.0.1:${port}`,
+    `localhost:${port}`,
+    `[::1]:${port}`
+  ].includes(value);
+}
+
+function tokenMatches(expected, provided) {
+  if (!expected || !provided) return false;
+  const a = Buffer.from(String(expected));
+  const b = Buffer.from(String(provided));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function tailLines(text, limit) {
+  const lines = String(text || '').split(/\r?\n/).filter(Boolean);
+  return lines.slice(Math.max(0, lines.length - limit));
+}
+
+function readTail(file, maxBytes) {
+  try {
+    const { size } = fs.statSync(file);
+    const start = Math.max(0, size - maxBytes);
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(size - start);
+      fs.readSync(fd, buf, 0, buf.length, start);
+      return buf.toString('utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (_) {
+    return '';
+  }
+}
+
+function latestLogFile() {
+  try {
+    const files = fs
+      .readdirSync(LOG_DIR)
+      .filter((n) => /^bridge-\d{4}-\d{2}-\d{2}\.jsonl$/.test(n))
+      .sort();
+    return files.length ? path.join(LOG_DIR, files[files.length - 1]) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function readLogs({ limit = 80, level = '', event = '' } = {}) {
+  const file = latestLogFile();
+  if (!file) return { file: null, records: [] };
+  const raw = readTail(file, 512 * 1024);
+  const records = [];
+  for (const line of tailLines(raw, 4000)) {
+    try {
+      const rec = JSON.parse(line);
+      if (level && rec.level !== level) continue;
+      if (event && !String(rec.event || '').includes(event)) continue;
+      records.push(rec);
+    } catch (_) { /* dòng hỏng thì bỏ */ }
+  }
+  return { file, records: records.slice(Math.max(0, records.length - limit)) };
+}
+
+function portListening(port, timeoutMs = 400) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: HOST, port });
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+  });
+}
+
+function processRunning(name) {
+  return new Promise((resolve) => {
+    const isWin = process.platform === 'win32';
+    const cmd = isWin ? 'tasklist' : 'pgrep';
+    const args = isWin ? ['/FI', `IMAGENAME eq ${name}.exe`, '/NH'] : ['-x', name];
+    execFile(cmd, args, { timeout: 4000, windowsHide: true }, (err, stdout) => {
+      if (err && !stdout) return resolve(false);
+      const text = String(stdout || '').toLowerCase();
+      resolve(!/no tasks are running|info:/.test(text) && text.includes(name.toLowerCase()));
+    });
+  });
+}
+
+function checkMetadata(url) {
+  return new Promise((resolve) => {
+    if (!url) return resolve({ ok: false, status: 0, error: 'chua cau hinh MCP_PUBLIC_HOST' });
+    const started = Date.now();
+    const req = https.get(
+      `${url}/.well-known/oauth-authorization-server`,
+      { headers: { 'User-Agent': UA }, timeout: 6000 },
+      (res) => {
+        res.resume();
+        resolve({ ok: res.statusCode === 200, status: res.statusCode, ms: Date.now() - started });
+      }
+    );
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, status: 0, error: 'timeout' }); });
+    req.on('error', (err) => resolve({ ok: false, status: 0, error: err.code || err.message }));
+  });
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (_) {
+    return null;
+  }
+}
+
+function authSummary() {
+  const state = readJson(path.join(MCP_DIR, '.oauth_state.json'));
+  if (!state || typeof state !== 'object') {
+    return { linked: false, clients: 0, accessTokens: 0, refreshTokens: 0 };
+  }
+  const clients = Object.keys(state.clients || {}).length;
+  return {
+    linked: clients > 0,
+    clients,
+    accessTokens: Object.keys(state.access_tokens || {}).length,
+    refreshTokens: Object.keys(state.refresh_tokens || {}).length,
+    savedAt: state.savedAt || null
+  };
+}
+
+function rootsSummary(rootsFile) {
+  const defaults = [
+    { alias: 'workspace', path: path.join(MCP_DIR, 'workspace'), builtin: true },
+    { alias: 'projects', path: process.env.MCP_PROJECTS_DIR || 'F:\\Project\\chat_gemini', builtin: true }
+  ];
+  const raw = readJson(rootsFile) || {};
+  const custom = Object.entries(raw).map(([alias, p]) => {
+    let exists = false;
+    try { exists = fs.statSync(p).isDirectory(); } catch (_) { exists = false; }
+    return { alias, path: p, builtin: false, exists };
+  });
+  return defaults.map((d) => {
+    let exists = false;
+    try { exists = fs.statSync(d.path).isDirectory(); } catch (_) { exists = false; }
+    return { ...d, exists };
+  }).concat(custom);
+}
+
+function poolSummary(poolFile) {
+  const state = readJson(poolFile);
+  if (!state || !Array.isArray(state.profiles)) {
+    return { configured: false, profiles: [] };
+  }
+  const now = Date.now();
+  return {
+    configured: true,
+    activeProfile: state.activeProfileIndex || null,
+    profiles: state.profiles.map((p) => {
+      let remainingMinutes = null;
+      if (p.status === 'COOLDOWN' && p.cooldownUntil) {
+        remainingMinutes = Math.max(0, Math.round((new Date(p.cooldownUntil) - now) / 60000));
+      }
+      return {
+        index: p.index,
+        name: p.name || `Profile ${p.index}`,
+        status: p.status || 'UNKNOWN',
+        account: p.account || null,
+        totalRequests: p.totalRequests || 0,
+        quotaHits: p.quotaHits || 0,
+        remainingMinutes
+      };
+    })
+  };
+}
+
+// ------------------------------------------------------------- side effects
+function runBat(fileName) {
+  const full = path.join(REPO_ROOT, fileName);
+  if (!fs.existsSync(full)) {
+    return { ok: false, error: `khong thay ${fileName}` };
+  }
+  const child = process.platform === 'win32'
+    ? spawn('cmd.exe', ['/c', full], { cwd: REPO_ROOT, detached: true, stdio: 'ignore', windowsHide: true })
+    : spawn('bash', [full], { cwd: REPO_ROOT, detached: true, stdio: 'ignore' });
+  child.unref();
+  return { ok: true, started: fileName };
+}
+
+function pythonBin() {
+  const venv = process.platform === 'win32'
+    ? path.join(MCP_DIR, '.venv', 'Scripts', 'python.exe')
+    : path.join(MCP_DIR, '.venv', 'bin', 'python');
+  return fs.existsSync(venv) ? venv : 'python';
+}
+
+function runRootsCli(args) {
+  return new Promise((resolve) => {
+    execFile(
+      pythonBin(),
+      [path.join(MCP_DIR, 'manage_roots.py'), ...args],
+      { timeout: 15000, windowsHide: true },
+      (err, stdout, stderr) => {
+        resolve({
+          ok: !err,
+          output: String(stdout || '').trim(),
+          error: String(stderr || '').trim() || (err ? err.message : '')
+        });
+      }
+    );
+  });
+}
+
+// -------------------------------------------------------------------- server
+function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) {
+  if (!token) throw new Error('thieu dashboard token');
+
+  const server = http.createServer(async (req, res) => {
+    // Khi test hoặc khi bind port 0, Host header thật là port đã cấp phát.
+    const bound = server.address();
+    const activePort = bound && bound.port ? bound.port : port;
+    const url = new URL(req.url, `http://${HOST}:${activePort}`);
+    const cfg = config();
+
+    const json = (status, payload) => {
+      const body = JSON.stringify(payload);
+      res.writeHead(status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      res.end(body);
+    };
+
+    if (url.pathname === '/favicon.ico') {
+      res.writeHead(204).end();
+      return;
+    }
+
+    // Chặn DNS rebinding: Host phải đúng là loopback + port của mình.
+    if (!isAllowedHost(req.headers.host, activePort)) {
+      json(403, { error: 'host khong duoc phep' });
+      return;
+    }
+
+    // Thao tác thay đổi: chặn cross-origin (CSRF từ trang web khác).
+    const origin = req.headers.origin;
+    if (origin) {
+      const allowed = [`http://127.0.0.1:${activePort}`, `http://localhost:${activePort}`, `http://[::1]:${activePort}`];
+      if (!allowed.includes(String(origin).toLowerCase())) {
+        json(403, { error: 'origin khong duoc phep' });
+        return;
+      }
+    }
+
+    const provided = req.headers['x-dashboard-token'] || url.searchParams.get('token');
+    if (!tokenMatches(token, provided)) {
+      if (url.pathname === '/api/status') {
+        json(401, { error: 'thieu hoac sai token' });
+      } else {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(
+          'Can mo dashboard bang URL co ?token=... (server in ra khi khoi dong).\n' +
+            'Token nam trong runtime_data/dashboard_token\n'
+        );
+      }
+      return;
+    }
+
+    try {
+      if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+        const html = fs.readFileSync(path.join(__dirname, 'index.html'));
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(html);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/status') {
+        const [mcpUp, tunnelUp, metadata] = await Promise.all([
+          portListening(cfg.mcpPort),
+          processRunning('cloudflared'),
+          checkMetadata(cfg.publicHost)
+        ]);
+        json(200, {
+          now: new Date().toISOString(),
+          mcp: {
+            running: mcpUp,
+            port: cfg.mcpPort,
+            publicHost: cfg.publicHost,
+            url: `${cfg.publicHost}/mcp`,
+            metadata
+          },
+          tunnel: { running: tunnelUp },
+          auth: authSummary(),
+          roots: rootsSummary(cfg.rootsFile),
+          pool: poolSummary(POOL_FILE),
+          logs: readLogs({ limit: 40 })
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/logs') {
+        const limit = Math.min(500, Number(url.searchParams.get('limit') || 80));
+        json(200, readLogs({
+          limit,
+          level: url.searchParams.get('level') || '',
+          event: url.searchParams.get('event') || ''
+        }));
+        return;
+      }
+
+      if (req.method === 'POST') {
+        const type = String(req.headers['content-type'] || '');
+        if (!type.includes('application/json')) {
+          json(415, { error: 'can application/json' });
+          return;
+        }
+        const body = await new Promise((resolve, reject) => {
+          let size = 0;
+          const chunks = [];
+          req.on('data', (chunk) => {
+            size += chunk.length;
+            if (size > MAX_BODY) {
+              reject(new Error('body qua lon'));
+              req.destroy();
+              return;
+            }
+            chunks.push(chunk);
+          });
+          req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+          req.on('error', reject);
+        });
+
+        let payload = {};
+        try {
+          payload = body ? JSON.parse(body) : {};
+        } catch (_) {
+          json(400, { error: 'JSON khong hop le' });
+          return;
+        }
+
+        if (url.pathname === '/api/start') {
+          json(200, runBat('Start-MCP.bat'));
+          return;
+        }
+        if (url.pathname === '/api/stop') {
+          json(200, runBat('Stop-MCP.bat'));
+          return;
+        }
+        if (url.pathname === '/api/roots') {
+          const alias = String(payload.alias || '').trim();
+          const action = payload.action === 'remove' ? 'remove' : 'add';
+          if (!alias) {
+            json(400, { error: 'thieu alias' });
+            return;
+          }
+          const args = action === 'remove'
+            ? ['remove', alias]
+            : ['add', alias, String(payload.path || '')];
+          json(200, { action, alias, ...(await runRootsCli(args)) });
+          return;
+        }
+      }
+
+      json(404, { error: 'khong co endpoint' });
+    } catch (err) {
+      json(500, { error: err.message });
+    }
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`[dashboard] Cong ${port} dang bi chiem. Dung: Dashboard.bat voi --port khac.`);
+    } else {
+      console.error('[dashboard]', err.message);
+    }
+  });
+
+  if (openBrowser) {
+    server.once('listening', () => {
+      const url = `http://${HOST}:${port}/?token=${token}`;
+      const opener = process.platform === 'win32'
+        ? spawn('cmd.exe', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true })
+        : spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
+      opener.unref();
+    });
+  }
+
+  return server;
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const portArg = args.find((a) => a.startsWith('--port='));
+  const port = Number(portArg ? portArg.split('=')[1] : process.env.DASHBOARD_PORT || DEFAULT_PORT);
+  const noOpen = args.includes('--no-open');
+
+  const token = crypto.randomBytes(24).toString('hex');
+  try {
+    fs.mkdirSync(DATA_ROOT, { recursive: true });
+    fs.writeFileSync(path.join(DATA_ROOT, 'dashboard_token'), token + '\n', { mode: 0o600 });
+  } catch (_) { /* vẫn chạy được, chỉ không lưu token */ }
+
+  const server = createServer({ token, port, openBrowser: !noOpen });
+  server.listen(port, HOST, () => {
+    console.log('='.repeat(58));
+    console.log('  MCP DASHBOARD (chi local)');
+    console.log('='.repeat(58));
+    console.log(`  http://${HOST}:${port}/?token=${token}`);
+    console.log(`  Token: ${path.join(DATA_ROOT, 'dashboard_token')}`);
+    console.log('  KHONG mo port nay ra Internet / Cloudflare Tunnel.');
+    console.log('  Ctrl+C de dung.');
+  });
+}
+
+module.exports = {
+  createServer,
+  isAllowedHost,
+  tokenMatches,
+  tailLines,
+  readLogs,
+  readEnvLocal,
+  rootsSummary,
+  poolSummary,
+  HOST,
+  DEFAULT_PORT
+};
+
+if (require.main === module) main();

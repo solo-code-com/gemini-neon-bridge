@@ -186,6 +186,33 @@ Server **tự nạp lại khi file đổi** (theo mtime) — thêm/xoá xong g�
 
 > Bảo mật: **không có tool MCP nào thêm được root**. Model chỉ đọc; quyền cấp thêm thuộc về người dùng trên máy (file `roots.json` + `manage_roots.py`).
 
+### Bước 8: Dashboard (chỉ local)
+
+Click **Dashboard.bat** (hoặc shortcut **MCP Dashboard** ngoài Desktop). Trình duyệt tự mở `http://127.0.0.1:8099/?token=...`.
+
+Xem và làm được:
+
+| Khối | Nội dung |
+|---|---|
+| Điều khiển | Start / Stop MCP (gọi đúng `Start-MCP.bat` / `Stop-MCP.bat`) |
+| Trạng thái | server `:8091`, tunnel `cloudflared`, metadata public `200`, connector đã liên kết? |
+| Thư mục được đọc | list root mặc định + `roots.json`, thêm/xoá trực tiếp |
+| Account pool | profile, COOLDOWN còn bao nhiêu phút, quota hits |
+| Log | tail `runtime_data/logs/bridge-*.jsonl`, lọc theo level/event |
+
+Bảo mật (đã có test):
+
+- Bind cứng `127.0.0.1`; **không** đưa port này qua Cloudflare Tunnel.
+- Token ngẫu nhiên mỗi lần chạy, lưu ở `runtime_data/dashboard_token`, gửi qua header `x-dashboard-token`.
+- Chặn `Host` lạ (DNS rebinding), chặn `Origin` cross-site, thao tác thay đổi phải `POST` + `application/json`.
+
+```powershell
+# chạy bằng npm (không tự mở browser)
+cd bridge; npm run dashboard -- --no-open --port=8099
+```
+
+> Nếu bạn đổi root mặc định trong `readonly_mcp.py`, sửa luôn hằng tương ứng trong `bridge/dashboard/server.js` (hoặc đặt `MCP_PROJECTS_DIR`) để dashboard hiển thị đúng.
+
 ---
 
 ## Phần 3: Cài Đặt Cầu Nối `/neon` & Zero-CDP Extension (Tuỳ Chọn Cho IDE)

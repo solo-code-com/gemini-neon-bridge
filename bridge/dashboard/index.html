@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MCP Dashboard — Solo-Code</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #161a21; --panel2: #1c222b; --line: #262d38;
+    --text: #d7dee8; --muted: #8b97a8; --ok: #37d399; --warn: #f2c14e;
+    --bad: #f2545b; --accent: #5aa9ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 14px 20px; border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; background: rgba(15,17,21,.94); backdrop-filter: blur(6px);
+    z-index: 5;
+  }
+  h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--panel); font-size: 12px; color: var(--muted);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--bad); }
+  main { padding: 18px 20px 40px; max-width: 1200px; margin: 0 auto; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; }
+  section > h2 {
+    margin: 0; padding: 11px 14px; font-size: 12px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
+    border-bottom: 1px solid var(--line);
+  }
+  .body { padding: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; }
+  tr:last-child td { border-bottom: none; }
+  code, .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; }
+  .muted { color: var(--muted); }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .tag.ok { color: var(--ok); border-color: #1f4b3c; background: #10201b; }
+  .tag.warn { color: var(--warn); border-color: #4b3f1f; background: #201c10; }
+  .tag.bad { color: var(--bad); border-color: #4b2124; background: #201012; }
+  button {
+    font: inherit; padding: 6px 12px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel2); color: var(--text);
+  }
+  button:hover { border-color: #3a4553; }
+  button.primary { background: #1b3550; border-color: #2b5b86; color: #cfe4ff; }
+  button.danger { background: #3a1c1f; border-color: #5c2a2f; color: #ffd9dc; }
+  button.ghost { background: transparent; }
+  input, select {
+    font: inherit; padding: 6px 10px; border-radius: 7px;
+    border: 1px solid var(--line); background: #10141a; color: var(--text);
+  }
+  input:focus, select:focus { outline: 1px solid #2b5b86; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .kv { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .kv .k { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .kv .v { font-size: 14px; margin-top: 3px; }
+  #logs { max-height: 420px; overflow: auto; font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; }
+  .logline { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px dashed #1e242d; }
+  .logline:last-child { border-bottom: none; }
+  .logts { color: #6f7b8c; white-space: nowrap; }
+  .lvl { min-width: 42px; text-align: center; border-radius: 4px; font-size: 10.5px; padding: 0 4px; }
+  .lvl.info { background: #14202b; color: #7fb8f0; }
+  .lvl.warn { background: #2a2414; color: var(--warn); }
+  .lvl.error { background: #2a1416; color: var(--bad); }
+  .lvl.debug { background: #1a1a22; color: #8b8bb0; }
+  .msg { flex: 1; word-break: break-word; }
+  .evt { color: #9ad0b4; }
+  #toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: #1d2530; border: 1px solid #2f3b4a; color: var(--text);
+    padding: 9px 16px; border-radius: 8px; font-size: 12.5px; opacity: 0;
+    pointer-events: none; transition: opacity .2s; max-width: 80vw;
+  }
+  #toast.show { opacity: 1; }
+  .banner {
+    margin: 0 0 14px; padding: 9px 12px; border-radius: 8px;
+    background: #1a1f27; border: 1px solid var(--line); color: var(--muted); font-size: 12px;
+  }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>MCP Dashboard</h1>
+  <span class="muted mono" id="hostLabel"></span>
+  <div class="pills">
+    <span class="pill"><span class="dot" id="dotServer"></span>MCP server</span>
+    <span class="pill"><span class="dot" id="dotTunnel"></span>Tunnel</span>
+    <span class="pill"><span class="dot" id="dotMeta"></span>Public 200</span>
+    <span class="pill"><span class="dot" id="dotAuth"></span>Connector</span>
+  </div>
+  <button class="ghost" id="refresh">Làm mới</button>
+</header>
+
+<main>
+  <div class="banner">
+    Chỉ chạy trên <code>127.0.0.1</code>. Không mở port này qua Cloudflare Tunnel.
+    Token phiên nằm trong <code>runtime_data/dashboard_token</code> và tab này.
+  </div>
+
+  <section>
+    <h2>Điều khiển</h2>
+    <div class="body">
+      <div class="row">
+        <button class="primary" data-action="start">Start MCP</button>
+        <button class="danger" data-action="stop">Stop MCP</button>
+        <span class="muted" id="actionMsg"></span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Trạng thái</h2>
+    <div class="body grid" id="statusGrid"></div>
+  </section>
+
+  <section>
+    <h2>Thư mục được đọc</h2>
+    <div class="body">
+      <table id="rootsTable">
+        <thead><tr><th>Alias</th><th>Đường dẫn</th><th>Trạng thái</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="row" style="margin-top:12px">
+        <input id="rootAlias" placeholder="alias (vd docs)" size="14" />
+        <input id="rootPath" placeholder="D:\Tailieu" size="42" />
+        <button class="primary" id="addRoot">Thêm</button>
+        <span class="muted">Chọn thư mục bằng hộp thoại: chạy <code>Roots.bat</code></span>
+      </div>
+      <div class="muted" id="rootMsg" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Account pool</h2>
+    <div class="body">
+      <table id="poolTable">
+        <thead><tr><th>#</th><th>Tên</th><th>Trạng thái</th><th>Requests</th><th>Quota hits</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="muted" id="poolEmpty" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Log gần nhất</h2>
+    <div class="body">
+      <div class="row" style="margin-bottom:10px">
+        <select id="logLevel">
+          <option value="">Tất cả level</option>
+          <option value="info">info</option>
+          <option value="warn">warn</option>
+          <option value="error">error</option>
+        </select>
+        <input id="logEvent" placeholder="lọc event (vd run.settled)" size="26" />
+        <button id="reloadLogs">Tải log</button>
+        <span class="muted mono" id="logFile"></span>
+      </div>
+      <div id="logs"></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const fromUrl = params.get('token');
+  if (fromUrl) {
+    sessionStorage.setItem('dash_token', fromUrl);
+    history.replaceState({}, '', location.pathname);
+  }
+  const token = sessionStorage.getItem('dash_token') || '';
+
+  const $ = (id) => document.getElementById(id);
+  const dot = (el, state) => { el.className = 'dot ' + state; };
+
+  let toastTimer = null;
+  function toast(text) {
+    const el = $('toast');
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  }
+
+  async function api(path, options = {}) {
+    const headers = { 'x-dashboard-token': token };
+    if (options.body) headers['Content-Type'] = 'application/json';
+    const res = await fetch(path, { ...options, headers });
+    let data = null;
+    try { data = await res.json(); } catch (_) { data = null; }
+    if (!res.ok) {
+      const msg = (data && data.error) || `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+
+  function tagClass(status) {
+    if (status === 'READY' || status === 'OK') return 'ok';
+    if (status === 'COOLDOWN' || status === 'UNCONFIGURED') return 'warn';
+    return 'bad';
+  }
+
+  function renderStatus(data) {
+    const mcp = data.mcp || {};
+    const meta = mcp.metadata || {};
+    dot($('dotServer'), mcp.running ? 'ok' : 'bad');
+    dot($('dotTunnel'), data.tunnel && data.tunnel.running ? 'ok' : 'bad');
+    dot($('dotMeta'), meta.ok ? 'ok' : (meta.status ? 'warn' : 'bad'));
+    dot($('dotAuth'), data.auth && data.auth.linked ? 'ok' : 'warn');
+    $('hostLabel').textContent = mcp.publicHost || '(chưa cấu hình MCP_PUBLIC_HOST)';
+
+    const kv = [
+      ['MCP server', mcp.running ? `đang chạy :${mcp.port}` : 'không chạy'],
+      ['URL cho Gemini', mcp.url || '—'],
+      ['Metadata', meta.status ? `${meta.status} (${meta.ms} ms)` : (meta.error || 'lỗi')],
+      ['Tunnel', data.tunnel && data.tunnel.running ? 'cloudflared đang chạy' : 'không chạy'],
+      ['Connector', data.auth
+        ? (data.auth.linked
+            ? `${data.auth.clients} client · ${data.auth.accessTokens} token`
+            : 'chưa liên kết')
+        : '—'],
+      ['Cập nhật', new Date(data.now).toLocaleTimeString('vi-VN')]
+    ];
+    $('statusGrid').innerHTML = kv.map(([k, v]) => `
+      <div class="kv"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>
+    `).join('');
+
+    const roots = data.roots || [];
+    $('rootsTable').querySelector('tbody').innerHTML = roots.map((r) => `
+      <tr>
+        <td class="mono">${esc(r.alias)}</td>
+        <td class="mono muted">${esc(r.path)}</td>
+        <td><span class="tag ${r.exists ? 'ok' : 'bad'}">${r.exists ? (r.builtin ? 'mặc định' : 'OK') : 'không tồn tại'}</span></td>
+        <td>${r.builtin ? '<span class="muted">—</span>'
+          : `<button class="ghost danger" data-remove="${esc(r.alias)}">Xoá</button>`}</td>
+      </tr>
+    `).join('');
+
+    const pool = data.pool || { configured: false, profiles: [] };
+    $('poolTable').querySelector('tbody').innerHTML = (pool.profiles || []).map((p) => `
+      <tr>
+        <td>${p.index}</td>
+        <td>${esc(p.name)}</td>
+        <td><span class="tag ${tagClass(p.status)}">${esc(p.status)}</span>
+          ${p.remainingMinutes != null && p.status === 'COOLDOWN'
+            ? `<span class="muted"> ${p.remainingMinutes} phút</span>` : ''}</td>
+        <td>${p.totalRequests}</td>
+        <td>${p.quotaHits}</td>
+      </tr>
+    `).join('');
+    $('poolEmpty').textContent = pool.configured ? '' : 'Chưa có bridge/config/pool_state.json (chưa dùng bridge).';
+
+    renderLogs(data.logs || { file: null, records: [] });
+  }
+
+  function renderLogs(payload) {
+    const records = payload.records || [];
+    $('logFile').textContent = payload.file ? payload.file.split(/[\\/]/).pop() : 'chưa có log';
+    if (!records.length) {
+      $('logs').innerHTML = '<div class="muted">Không có bản ghi.</div>';
+      return;
+    }
+    $('logs').innerHTML = records.slice().reverse().map((r) => {
+      const time = new Date(r.ts).toLocaleTimeString('vi-VN');
+      const level = esc(r.level || 'info');
+      const body = r.event
+        ? `<span class="evt">${esc(r.event)}</span> ${esc(JSON.stringify(r.data || {}))}`
+        : esc(r.msg || '');
+      return `<div class="logline">
+        <span class="logts">${time}</span>
+        <span class="lvl ${level}">${level}</span>
+        <span class="msg">${body}</span>
+      </div>`;
+    }).join('');
+  }
+
+  async function loadStatus() {
+    try {
+      renderStatus(await api('/api/status'));
+    } catch (err) {
+      toast('Không đọc được trạng thái: ' + err.message);
+    }
+  }
+
+  async function loadLogs() {
+    const q = new URLSearchParams();
+    q.set('limit', '120');
+    const level = $('logLevel').value;
+    const event = $('logEvent').value.trim();
+    if (level) q.set('level', level);
+    if (event) q.set('event', event);
+    try {
+      renderLogs(await api('/api/logs?' + q.toString()));
+    } catch (err) {
+      toast('Không đọc được log: ' + err.message);
+    }
+  }
+
+  async function mutate(action) {
+    $('actionMsg').textContent = 'đang gửi…';
+    try {
+      const res = await api('/api/' + action, { method: 'POST', body: '{}' });
+      $('actionMsg').textContent = res.ok ? 'đã gửi lệnh' : (res.error || 'lỗi');
+      toast(action === 'start' ? 'Đang khởi động (5–15 giây)…' : 'Đang dừng…');
+      setTimeout(loadStatus, 2500);
+      setTimeout(loadStatus, 8000);
+    } catch (err) {
+      $('actionMsg').textContent = '';
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
+  async function addRoot() {
+    const alias = $('rootAlias').value.trim();
+    const path = $('rootPath').value.trim();
+    if (!alias || !path) return toast('Cần cả alias và đường dẫn');
+    $('rootMsg').textContent = 'đang thêm…';
+    try {
+      const res = await api('/api/roots', { method: 'POST', body: JSON.stringify({ alias, path }) });
+      $('rootMsg').textContent = res.ok ? `Đã thêm ${alias}` : (res.error || 'lỗi');
+      toast(res.ok ? `Đã thêm ${alias}` : (res.error || 'lỗi'));
+      if (res.ok) { $('rootAlias').value = ''; $('rootPath').value = ''; }
+      loadStatus();
+    } catch (err) {
+      $('rootMsg').textContent = err.message;
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
+  async function removeRoot(alias) {
+    if (!confirm(`Xoá quyền đọc "${alias}"?`)) return;
+    try {
+      const res = await api('/api/roots', { method: 'POST', body: JSON.stringify({ action: 'remove', alias }) });
+      toast(res.ok ? `Đã xoá ${alias}` : (res.error || 'lỗi'));
+      loadStatus();
+    } catch (err) {
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const action = e.target.getAttribute && e.target.getAttribute('data-action');
+    if (action) return mutate(action);
+    const remove = e.target.getAttribute && e.target.getAttribute('data-remove');
+    if (remove) return removeRoot(remove);
+  });
+
+  $('refresh').addEventListener('click', loadStatus);
+  $('addRoot').addEventListener('click', addRoot);
+  $('reloadLogs').addEventListener('click', loadLogs);
+  $('logEvent').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadLogs(); });
+
+  loadStatus();
+  setInterval(() => { if (!document.hidden) loadStatus(); }, 6000);
+})();
+</script>
+</body>
+</html>
