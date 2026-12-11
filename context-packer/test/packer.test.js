@@ -12,7 +12,7 @@ const { spawnSync } = require('child_process');
 // Khong ghi JSONL that khi chay test (phai dat truoc khi require module).
 process.env.NEON_LOG_FILE = '0';
 
-const { PromptPacker, MENTION } = require('../modules/PromptPacker');
+const { PromptPacker, MENTION, buildGitArgs } = require('../modules/PromptPacker');
 const { LivingLedgerEngine } = require('../modules/LivingLedgerEngine');
 const { detectHarness, formatHarnessXml } = require('../modules/harnessDetector');
 
@@ -514,4 +514,15 @@ test('H.4 prompt có HARNESS_CONTEXT và escape XML an toàn', () => {
   assert.ok(!prompt.includes('<script>'));
   assert.match(prompt, /BOUNDARY_DIRS/);
   assert.match(prompt, /Scope Fence/);
+});
+
+test('H.5 git args tắt fsmonitor, pager và ext-diff', () => {
+  const diff = buildGitArgs(['diff', '--stat']);
+  assert.ok(diff.includes('core.fsmonitor=false'));
+  assert.ok(diff.includes('--no-ext-diff'));
+  assert.ok(diff.includes('--no-textconv'));
+
+  const status = buildGitArgs(['status', '--short']);
+  assert.ok(status.includes('core.fsmonitor=false'));
+  assert.ok(!status.includes('--no-ext-diff'));
 });

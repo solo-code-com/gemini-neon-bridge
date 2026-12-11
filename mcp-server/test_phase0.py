@@ -132,6 +132,59 @@ def test_blocklist_khong_phan_biet_hoa_thuong(name):
     assert m._is_blocked_file(Path(name)) is True
 
 
+@pytest.mark.parametrize(
+    "name", [".env.staging", ".env.development", ".npmrc", ".pypirc", ".netrc", ".git-credentials"]
+)
+def test_blocklist_mo_rong_env_va_file_secret(name):
+    assert m._is_blocked_file(Path(name)) is True
+
+
+def test_runtime_data_bi_chan_toan_bo(tmp_path, monkeypatch):
+    """Token dashboard, turns, ledger, log, inbox nam trong DATA_ROOT: khong doc qua MCP."""
+    data_root = tmp_path / "runtime_data"
+    monkeypatch.setattr(m, "DATA_ROOT", data_root)
+    (data_root / "turns").mkdir(parents=True)
+
+    assert m._is_blocked_file(data_root / "dashboard_token") is True
+    assert m._is_blocked_file(data_root / "turns" / "x.json") is True
+    assert m._is_blocked_file(tmp_path / "other.txt") is False
+
+
+def test_oauth_mode_fail_closed_khi_thieu_public_host():
+    """MCP_AUTH_MODE=oauth ma khong tao duoc provider -> phai exit, khong ha cap path."""
+    pytest.importorskip("fastmcp")
+    import os
+    import subprocess
+    import sys
+
+    env = os.environ.copy()
+    env["MCP_AUTH_MODE"] = "oauth"
+    env["MCP_PUBLIC_HOST"] = ""
+    proc = subprocess.run(
+        [sys.executable, "-c", "import readonly_mcp"],
+        cwd=str(Path(__file__).parent),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0
+    combined = (proc.stdout or "") + (proc.stderr or "")
+    assert "MCP_PUBLIC_HOST" in combined
+
+
+def test_git_args_co_co_an_toan():
+    """git read-only phai tat fsmonitor/pager va ext-diff."""
+    diff_args = m._git_argv(["diff", "--stat"])
+    assert diff_args[:1] == ["git"]
+    assert "core.fsmonitor=false" in diff_args
+    assert "--no-ext-diff" in diff_args
+    assert "--no-textconv" in diff_args
+
+    status_args = m._git_argv(["status", "--short"])
+    assert "core.fsmonitor=false" in status_args
+    assert "--no-ext-diff" not in status_args
+
+
 def test_block_oauth_state_theo_canonical_path(tmp_path, monkeypatch):
     """MCP_OAUTH_STATE_FILE co the doi ten sang 'session.dat' trong root doc duoc."""
     custom = tmp_path / "session.dat"

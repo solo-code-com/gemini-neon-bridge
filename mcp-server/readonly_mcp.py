@@ -14,6 +14,15 @@ from fastmcp import FastMCP
 
 import roots_config
 
+# Repo root va thu muc du lieu local: MCP khong bao gio duoc doc vao runtime_data
+# (chua dashboard token, turns, ledger, log, inbox).
+REPO_ROOT = Path(__file__).resolve().parent.parent
+_DATA_HOME = Path(os.environ.get("NEON_BRIDGE_HOME") or (REPO_ROOT / "runtime_data"))
+try:
+    DATA_ROOT = _DATA_HOME.expanduser().resolve()
+except OSError:
+    DATA_ROOT = _DATA_HOME.expanduser().absolute()
+
 # === CHỈNH SỬA DANH SÁCH THƯ MỤC ĐƯỢC PHÉP ĐỌC TẠI ĐÂY ===
 # Lưu ý bảo mật: Chỉ trỏ vào thư mục dự án cụ thể, TUYỆT ĐỐI KHÔNG trỏ vào gốc C:\ hoặc D:\
 # Thư mục thêm sau này nên khai báo trong roots.json (xem manage_roots.py),
@@ -81,8 +90,11 @@ def _build_auth(mode_hint: str):
 
         return build_provider(), mode
     except RuntimeError as exc:
+        if mode_hint == "oauth":
+            # Fail-closed: da yeu cau OAuth thi khong duoc tu ha cap ve URL bi mat.
+            raise
         print(f"[auth] {exc}")
-        print("[auth] Tạm chạy chế độ 'path' (URL bí mật). Đặt MCP_PUBLIC_HOST=https://... để bật OAuth 2.1.")
+        print("[auth] Tam chay che do 'path' (URL bi mat). Dat MCP_AUTH_MODE=path neu co y.")
         return None, "path"
 
 
@@ -100,6 +112,16 @@ BLOCKED_NAMES = {
     "id_ed25519",
     "secrets.json",
     "credentials.json",
+    "dashboard_token",
+    "roots.json",
+    "audit.log",
+    "mcp.pid",
+    "tunnel.pid",
+    "prompt_ready.md",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    ".git-credentials",
 }
 BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx"}
 
@@ -258,6 +280,8 @@ def _is_blocked_file(path: Path) -> bool:
     # So sanh khong phan biet hoa/thuong: tren Windows ".ENV" mo dung file ".env",
     # nen blocklist theo ten phai casefold ca hai phia.
     name = path.name.casefold()
+    if name == ".env" or name.startswith(".env."):
+        return True
     if name.startswith(".oauth_state"):
         return True
     if name in BLOCKED_NAMES or path.suffix.casefold() in BLOCKED_SUFFIXES:
@@ -267,7 +291,10 @@ def _is_blocked_file(path: Path) -> bool:
         resolved = path.resolve()
     except OSError:
         resolved = path.absolute()
-    return resolved in OAUTH_STATE_PATHS
+    if resolved in OAUTH_STATE_PATHS:
+        return True
+    # Toan bo runtime_data (token dashboard, turns, ledger, log, inbox) la noi bo.
+    return resolved == DATA_ROOT or DATA_ROOT in resolved.parents
 
 
 def _mask(value: str) -> str:
@@ -616,9 +643,26 @@ def search_code(
     return hits
 
 
+def _git_argv(args: list[str]) -> list[str]:
+    """Chen co an toan: khong de .git/config chay fsmonitor/ext-diff/pager.
+
+    `--no-ext-diff`/`--no-textconv` chi hop le voi `git diff`, nen chi them khi
+    lenh la diff.
+    """
+    argv = [
+        "git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false",
+        "-c", "core.pager=cat", "--no-pager"
+    ]
+    if args and args[0] == "diff":
+        argv.extend(["diff", "--no-ext-diff", "--no-textconv", *args[1:]])
+    else:
+        argv.extend(args)
+    return argv
+
+
 def _run_git(base: Path, args: list[str]) -> str:
     proc = subprocess.run(
-        ["git", *args],
+        _git_argv(args),
         cwd=str(base),
         capture_output=True,
         text=True,
@@ -639,7 +683,7 @@ def _assert_diff_has_no_blocked(base: Path, ref: str, path_filter: str) -> None:
     -z + core.quotepath=false: git khong boc ten file trong ngoac kep va khong
     escape Unicode, nen khong the lot qua _is_blocked_file bang ten la.
     """
-    args = ["-c", "core.quotepath=false", "diff", "--name-only", "-z"]
+    args = ["diff", "--name-only", "-z"]
     if ref:
         args.append(ref)
     if path_filter:

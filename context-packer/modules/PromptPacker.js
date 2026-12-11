@@ -39,9 +39,21 @@ function makeProjectTurnsFile(projectDir) {
   return path.join(TURNS_DIR, `${makeProjectSlug(projectDir)}.json`);
 }
 
+function buildGitArgs(args) {
+  // Không để .git/config của repo lạ chạy fsmonitor/ext-diff/pager.
+  const base = [
+    '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false',
+    '-c', 'core.pager=cat', '--no-pager'
+  ];
+  if (args[0] === 'diff') {
+    return [...base, 'diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)];
+  }
+  return [...base, ...args];
+}
+
 function defaultGitRunner(cwd, args) {
   try {
-    return execFileSync('git', args, {
+    return execFileSync('git', buildGitArgs(args), {
       cwd,
       encoding: 'utf8',
       timeout: 10000,
@@ -179,5 +191,6 @@ module.exports = {
   MODE_DIRECTIVES,
   TURNS_DIR,
   MAX_STORED_TURNS,
-  makeProjectTurnsFile
+  makeProjectTurnsFile,
+  buildGitArgs
 };
