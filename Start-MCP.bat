@@ -1,0 +1,98 @@
+@echo off
+setlocal EnableDelayedExpansion
+title LocalReadOnly MCP - Start
+cd /d "%~dp0"
+
+set "MCP_DIR=%~dp0mcp-server"
+set "PY=%MCP_DIR%\.venv\Scripts\python.exe"
+set "CFG=%USERPROFILE%\.cloudflared\neon-mcp.yml"
+set "CLOUDFLARED=C:\Program Files (x86)\cloudflared\cloudflared.exe"
+if not exist "%CLOUDFLARED%" set "CLOUDFLARED=cloudflared"
+set "MCP_PORT=8091"
+
+REM --- Nap mcp-server\.env.local ---
+if exist "%MCP_DIR%\.env.local" (
+  for /f "usebackq tokens=1,* delims==" %%A in ("%MCP_DIR%\.env.local") do (
+    set "_k=%%A"
+    if not "!_k:~0,1!"=="#" if not "%%B"=="" set "%%A=%%B"
+  )
+)
+
+if not exist "%PY%" (
+  echo [LOI] Khong thay Python venv:
+  echo       %PY%
+  echo.
+  echo Chay 1 lan:
+  echo       cd mcp-server
+  echo       python -m venv .venv
+  echo       .venv\Scripts\pip install -r requirements.txt
+  echo.
+  pause
+  exit /b 1
+)
+
+echo ============================================================
+echo   LOCAL READONLY MCP  -  !MCP_PUBLIC_HOST!
+echo ============================================================
+echo.
+
+REM --- Server: bo qua neu cong da co nguoi nghe ---
+set "LISTENING="
+for /f "tokens=*" %%L in ('netstat -ano ^| findstr /R /C:":%MCP_PORT% .*LISTENING"') do set "LISTENING=1"
+
+if defined LISTENING (
+  echo [i] Server da chay san tren cong %MCP_PORT%.
+) else (
+  echo [1/2] Dang mo MCP server...
+  start "MCP Server - LocalReadOnly" /min cmd /c ""!PY!" "!MCP_DIR!\readonly_mcp.py""
+)
+
+REM --- Tunnel: bo qua neu cloudflared da chay ---
+tasklist /fi "imagename eq cloudflared.exe" 2>nul | find /i "cloudflared.exe" >nul
+if errorlevel 1 (
+  if exist "!CFG!" (
+    echo [2/2] Dang mo Cloudflare Tunnel...
+    start "Cloudflare Tunnel - neon-mcp" /min cmd /c ""!CLOUDFLARED!" tunnel --config "!CFG!" run"
+  ) else (
+    if defined CF_TUNNEL_TOKEN (
+      echo [2/2] Khong thay file cau hinh, chay bang token...
+      start "Cloudflare Tunnel - neon-mcp" /min cmd /c ""!CLOUDFLARED!" tunnel run --token !CF_TUNNEL_TOKEN!"
+    ) else (
+      echo [CANH BAO] Khong co tunnel config lan token: chi chay noi bo.
+    )
+  )
+) else (
+  echo [i] cloudflared da chay san.
+)
+
+REM --- Doi den khi metadata tra 200 qua domain that ---
+echo.
+echo Dang kiem tra !MCP_PUBLIC_HOST! ...
+set "READY="
+for /l %%I in (1,1,20) do (
+  if not defined READY (
+    powershell -NoProfile -Command "try { $r = Invoke-WebRequest '!MCP_PUBLIC_HOST!/.well-known/oauth-authorization-server' -UseBasicParsing -TimeoutSec 6; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
+    if errorlevel 1 (
+      ping -n 2 127.0.0.1 >nul
+    ) else (
+      set "READY=1"
+    )
+  )
+)
+
+echo.
+if defined READY (
+  echo   [OK] Da san sang.
+  echo.
+  echo   Dan vao Gemini:  !MCP_PUBLIC_HOST!/mcp
+  echo   De trong 2 o OAuth - Gemini tu dang ky va xac thuc.
+) else (
+  echo   [X] Chua len duoc sau 20 giay.
+  echo       - Mo cua so "Cloudflare Tunnel" / "MCP Server" dang thu nho de xem loi.
+  echo       - Kiem tra DNS mcp.starcraft.site va Bot Fight Mode.
+)
+echo.
+echo   Dung: chay Stop-MCP.bat
+echo.
+ping -n 9 127.0.0.1 >nul
+endlocal

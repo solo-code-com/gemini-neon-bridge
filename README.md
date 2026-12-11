@@ -150,6 +150,17 @@ Nếu `cloudflared tunnel login` báo `Failed to fetch resource` và không tạ
 
 > ⚠️ Nếu zone bật **Bot Fight Mode**, Cloudflare trả `403` / `error code: 1010` cho client không giả lập browser (ví dụ `Python-urllib`). Trước khi gắn vào Gemini, tắt Bot Fight Mode cho zone đó hoặc tạo WAF *Skip* cho `/mcp` và `/.well-known/*`.
 
+### Bước 6: Khởi động bằng 1 click
+
+| File | Việc nó làm |
+|---|---|
+| `Start-MCP.bat` | Nạp `.env.local` → mở server (thu nhỏ) → mở tunnel (thu nhỏ) → chờ metadata trả `200` → in URL dán vào Gemini |
+| `Stop-MCP.bat` | Dừng đúng tiến trình `python readonly_mcp.py` và `cloudflared` (không giết Python khác) |
+
+- Chạy lại `Start-MCP.bat` khi đang chạy thì **không mở trùng**: nó thấy cổng 8091 đã listen và `cloudflared` đã có thì bỏ qua, chỉ kiểm tra lại health.
+- Shortcut ngoài Desktop: **Start MCP (LocalReadOnly)** / **Stop MCP (LocalReadOnly)**.
+- Nếu health báo `[X]`: mở 2 cửa sổ thu nhỏ để xem lỗi, hoặc kiểm tra DNS + Bot Fight Mode.
+
 ---
 
 ## Phần 3: Cài Đặt Cầu Nối `/neon` & Zero-CDP Extension (Tuỳ Chọn Cho IDE)
