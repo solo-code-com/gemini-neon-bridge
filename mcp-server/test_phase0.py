@@ -227,3 +227,50 @@ def test_ten_server_doc_duoc_tu_env(monkeypatch):
 @pytest.mark.parametrize("bad", ["main; rm -rf /", "--upload-pack=evil", "a b", "`id`"])
 def test_git_ref_regex_chan_injection(bad):
     assert not m.SAFE_GIT_REF_RE.match(bad)
+
+def test_git_audit_chan_file_cam_trong_thu_muc_unicode(tmp_path, monkeypatch):
+    """Ten thu muc co dau cach/Unicode khong duoc lam lot file cam qua quotepath."""
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    folder = tmp_path / "tài liệu"
+    folder.mkdir()
+    env_file = folder / ".env"
+    env_file.write_text("SECRET=1", encoding="utf-8")
+    subprocess.run(["git", "add", "-f", "tài liệu/.env"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"],
+        cwd=tmp_path,
+        check=True,
+    )
+    env_file.write_text("SECRET=2", encoding="utf-8")
+
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    with pytest.raises(Exception, match="bi chan"):
+        _raw(m.git_audit)(root="workspace", mode="diff", ref_spec="", path_filter="")
+
+
+def test_git_audit_tu_choi_magic_pathspec(tmp_path, monkeypatch):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+
+    with pytest.raises(Exception, match="bat dau bang ':'"):
+        _raw(m.git_audit)(
+            root="workspace", mode="diff", ref_spec="", path_filter=":(glob)**/*.env"
+        )
+
+
+def test_find_files_bo_qua_symlink_tro_toi_file_cam(tmp_path, monkeypatch):
+    """Symlink t?n b?nh th??ng tr? t?i .env kh?ng ???c xu?t hi?n trong k?t qu?."""
+    (tmp_path / ".env").write_text("SECRET=1", encoding="utf-8")
+    link = tmp_path / "notes.txt"
+    try:
+        link.symlink_to(tmp_path / ".env")
+    except (OSError, NotImplementedError):
+        pytest.skip("moi truong khong cho tao symlink")
+
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    found = _raw(m.find_files)(root="workspace", pattern="*", max_depth=3)
+    assert "notes.txt" not in found

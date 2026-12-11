@@ -225,9 +225,13 @@ ${pitStr}
   }
 
   applyLedgerDeltaFromResponse(rawText) {
-    if (!rawText || !rawText.includes('<LEDGER_DELTA>')) return false;
+    if (!rawText) return false;
+    // Ví dụ trong code block Markdown (```xml ... ``` hoặc ~~~ ... ~~~) không
+    // phải lệnh thật; bỏ trước khi tìm <LEDGER_DELTA>.
+    const stripped = String(rawText).replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '');
+    if (!stripped.includes('<LEDGER_DELTA>')) return false;
     try {
-      const match = rawText.match(/<LEDGER_DELTA>([\s\S]*?)<\/LEDGER_DELTA>/i);
+      const match = stripped.match(/<LEDGER_DELTA>([\s\S]*?)<\/LEDGER_DELTA>/i);
       if (!match) return false;
       const deltaBody = match[1];
       const ledger = this.loadLedger();

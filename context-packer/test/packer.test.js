@@ -190,6 +190,34 @@ test('L.4 response không có LEDGER_DELTA thì trả false', () => {
   assert.strictEqual(engine.applyLedgerDeltaFromResponse('chỉ là văn bản'), false);
 });
 
+test('L.7 bỏ qua LEDGER_DELTA nằm trong code fence Markdown', () => {
+  const dir = makeProject();
+  const engine = new LivingLedgerEngine(path.join(dir, 'state_ledger.json'), dir);
+
+  const fenced = '```xml\n<LEDGER_DELTA><DONE id="FAKE">x</DONE></LEDGER_DELTA>\n```';
+  assert.strictEqual(engine.applyLedgerDeltaFromResponse(fenced), false);
+  assert.deepStrictEqual(engine.loadLedger().sprintState.recentCompletedTasks, []);
+
+  const tilde = '~~~\n<LEDGER_DELTA><DONE id="FAKE2">y</DONE></LEDGER_DELTA>\n~~~';
+  assert.strictEqual(engine.applyLedgerDeltaFromResponse(tilde), false);
+});
+
+test('L.8 chỉ áp dụng LEDGER_DELTA thật nằm ngoài code fence', () => {
+  const dir = makeProject();
+  const engine = new LivingLedgerEngine(path.join(dir, 'state_ledger.json'), dir);
+
+  const mixed = [
+    '```xml',
+    '<LEDGER_DELTA><DONE id="FAKE">không áp dụng</DONE></LEDGER_DELTA>',
+    '```',
+    '<LEDGER_DELTA><DONE id="REAL">áp dụng</DONE></LEDGER_DELTA>'
+  ].join('\n');
+
+  assert.strictEqual(engine.applyLedgerDeltaFromResponse(mixed), true);
+  const ids = engine.loadLedger().sprintState.recentCompletedTasks.map((t) => t.id);
+  assert.deepStrictEqual(ids, ['REAL']);
+});
+
 // ---------------------------------------------------------------------- CLI
 test('C.1 pack tạo file bắt đầu bằng @LocalReadOnly và giữ tiếng Việt', () => {
   const home = tmpDir('home-');

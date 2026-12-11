@@ -270,6 +270,10 @@ def find_files(root: str = "projects", pattern: str = "*", max_depth: int = 5) -
                 continue
             if fnmatch.fnmatch(fname, pattern):
                 resolved = candidate.resolve()
+                # Symlink ten binh thuong co the tro toi .env: kiem tra lai sau
+                # khi resolve, giong nhu search_code.
+                if _is_blocked_file(resolved):
+                    continue
                 if resolved.is_relative_to(base):
                     results.append(str(resolved.relative_to(base)))
                     if len(results) >= MAX_FIND_RESULTS:
@@ -528,14 +532,18 @@ def _run_git(base: Path, args: list[str]) -> str:
 
 
 def _assert_diff_has_no_blocked(base: Path, ref: str, path_filter: str) -> None:
-    """`git diff` in ca noi dung file, nen file bi chan phai bi loai truoc."""
-    args = ["diff", "--name-only"]
+    """`git diff` in ca noi dung file, nen file bi chan phai bi loai truoc.
+
+    -z + core.quotepath=false: git khong boc ten file trong ngoac kep va khong
+    escape Unicode, nen khong the lot qua _is_blocked_file bang ten la.
+    """
+    args = ["-c", "core.quotepath=false", "diff", "--name-only", "-z"]
     if ref:
         args.append(ref)
     if path_filter:
         args.extend(["--", path_filter])
-    for line in _run_git(base, args).splitlines():
-        rel = line.strip()
+    for rel in _run_git(base, args).split("\x00"):
+        rel = rel.strip()
         if not rel:
             continue
         if _is_blocked_file(base / rel):
@@ -571,6 +579,10 @@ def git_audit(
     if clean_path:
         if clean_path.startswith("-"):
             raise ValueError("path_filter khong duoc bat dau bang '-'.")
+        if clean_path.startswith(":"):
+            # Git magic pathspec (:(glob), :(exclude), :/...) co the mo rong
+            # pham vi ngoai du kien hoac lach kiem tra ten file.
+            raise ValueError("path_filter khong duoc bat dau bang ':'.")
         resolved_filter = (base / clean_path).resolve()
         if not resolved_filter.is_relative_to(base):
             raise ValueError("path_filter nam ngoai thu muc goc.")
