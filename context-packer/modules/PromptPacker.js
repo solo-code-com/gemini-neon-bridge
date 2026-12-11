@@ -2,7 +2,7 @@
  * PromptPacker — đóng gói ngữ cảnh để người dùng dán thủ công vào Gemini Web.
  *
  * Không gọi mạng, không điều khiển trình duyệt, không xoay tài khoản.
- * Mọi prompt xuất ra bắt đầu bằng `@LocalReadOnly ` để Gemini Web gắn connector
+ * Mọi prompt xuất ra bắt đầu bằng `@Solo-Code-ReadLocal ` để Gemini Web gắn connector
  * đọc mã nguồn (nếu người dùng đã cài).
  */
 const fs = require('fs');

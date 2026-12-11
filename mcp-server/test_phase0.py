@@ -204,9 +204,9 @@ def test_read_file_bo_bom_utf8(tmp_path, monkeypatch):
 
 # ------------------------------------------- ten server (serverInfo.name)
 def test_ten_server_mac_dinh_la_solo_code_mcp():
-    assert m.MCP_SERVER_NAME == "Solo-Code-MCP"
+    assert m.MCP_SERVER_NAME == "Solo-Code-ReadLocal"
     if hasattr(m.mcp, "name"):  # stub FastMCP khong co thuoc tinh nay
-        assert m.mcp.name == "Solo-Code-MCP"
+        assert m.mcp.name == "Solo-Code-ReadLocal"
 
 
 def test_ten_server_doc_duoc_tu_env(monkeypatch):

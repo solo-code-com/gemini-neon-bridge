@@ -142,7 +142,7 @@ MCP_PATH = "/mcp" if AUTH_PROVIDER else f"/mcp-{SECRET_TOKEN}"
 # Tên server hiển thị cho client (initialize -> serverInfo.name).
 # Gemini Web đặt tên @mention theo tên connector bạn gõ trong UI, nên đổi tên
 # ở đây chỉ ảnh hưởng client mới; connector đã thêm phải sửa/đổi tên trong UI.
-MCP_SERVER_NAME = (os.environ.get("MCP_SERVER_NAME") or "Solo-Code-MCP").strip() or "Solo-Code-MCP"
+MCP_SERVER_NAME = (os.environ.get("MCP_SERVER_NAME") or "Solo-Code-ReadLocal").strip() or "Solo-Code-ReadLocal"
 
 mcp = FastMCP(name=MCP_SERVER_NAME, auth=AUTH_PROVIDER)
 

@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableDelayedExpansion
-title LocalReadOnly MCP - Start
+title Solo-Code-ReadLocal MCP - Start
 cd /d "%~dp0"
 
 set "REPO=%~dp0"
@@ -36,7 +36,7 @@ if not exist "%PY%" (
 if not exist "!PID_DIR!" mkdir "!PID_DIR!"
 
 echo ============================================================
-echo   LOCAL READONLY MCP  -  !MCP_PUBLIC_HOST!
+echo   SOLO-CODE-READLOCAL MCP  -  !MCP_PUBLIC_HOST!
 echo ============================================================
 echo.
 

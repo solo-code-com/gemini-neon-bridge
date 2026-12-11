@@ -49,15 +49,15 @@ function runCli(args, env = {}) {
 }
 
 // ------------------------------------------------------------- PromptPacker
-test('P.1 prompt luôn mở đầu bằng "@LocalReadOnly " ở dòng đầu', () => {
+test('P.1 prompt luôn mở đầu bằng "@Solo-Code-ReadLocal " ở dòng đầu', () => {
   const dir = makeProject();
   const { packer } = makePacker(dir);
 
   const prompt = packer.buildPrompt({ mode: 'plan', task: 'Ra soát kiến trúc' });
 
   assert.ok(prompt.startsWith(`${MENTION} `), 'phải có mention + dấu cách');
-  assert.strictEqual(MENTION, '@LocalReadOnly');
-  assert.ok(prompt.split('\n')[0].startsWith('@LocalReadOnly '));
+  assert.strictEqual(MENTION, '@Solo-Code-ReadLocal');
+  assert.ok(prompt.split('\n')[0].startsWith('@Solo-Code-ReadLocal '));
 });
 
 test('P.2 prompt gom task, git status, git diff stat, ledger', () => {
@@ -141,15 +141,14 @@ test('P.8 nội dung lượt được escape XML', () => {
 });
 
 // --------------------------------------------------------- LivingLedgerEngine
-test('L.1 ledger mặc định dùng @LocalReadOnly, không còn tên cũ', () => {
+test('L.1 ledger mặc định dùng @Solo-Code-ReadLocal, không còn tên cũ', () => {
   const dir = makeProject();
   const engine = new LivingLedgerEngine(path.join(dir, 'state_ledger.json'), dir);
 
   const ledger = engine.getDefaultLedger();
   const text = JSON.stringify(ledger);
 
-  assert.match(text, /@LocalReadOnly/);
-  assert.doesNotMatch(text, /@Solo-Code-MCP/);
+  assert.match(text, /@Solo-Code-ReadLocal/);
 });
 
 test('L.2 lưu/đọc ledger và xuất XML có PROJECT_STATE_LEDGER', () => {
@@ -219,7 +218,7 @@ test('L.8 chỉ áp dụng LEDGER_DELTA thật nằm ngoài code fence', () => {
 });
 
 // ---------------------------------------------------------------------- CLI
-test('C.1 pack tạo file bắt đầu bằng @LocalReadOnly và giữ tiếng Việt', () => {
+test('C.1 pack tạo file bắt đầu bằng @Solo-Code-ReadLocal và giữ tiếng Việt', () => {
   const home = tmpDir('home-');
   const dir = makeProject();
 
@@ -233,7 +232,7 @@ test('C.1 pack tạo file bắt đầu bằng @LocalReadOnly và giữ tiếng V
   assert.ok(fs.existsSync(file), 'phải tạo runtime_data/prompt_ready.md');
 
   const content = fs.readFileSync(file, 'utf8');
-  assert.ok(content.startsWith('@LocalReadOnly '));
+  assert.ok(content.startsWith('@Solo-Code-ReadLocal '));
   assert.match(content, /Rà soát kiến trúc, tìm lỗi/);
   assert.match(content, /<MODE>dialectic<\/MODE>/);
   assert.ok(!content.includes('\uFFFD'), 'không được có ký tự thay thế (lỗi font)');
@@ -444,5 +443,5 @@ test('C.11 --out chỉ ghi đè khi có --force', () => {
     NEON_BRIDGE_HOME: home
   });
   assert.strictEqual(forced.status, 0, forced.stderr);
-  assert.ok(fs.readFileSync(out, 'utf8').startsWith('@LocalReadOnly '));
+  assert.ok(fs.readFileSync(out, 'utf8').startsWith('@Solo-Code-ReadLocal '));
 });

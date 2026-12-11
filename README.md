@@ -134,7 +134,7 @@ trong cửa sổ server.
 1. `gemini.google.com` → **Tuỳ chỉnh → Trình kết nối → + Tuỳ chỉnh**.
 2. Dán `https://<host>/mcp`, **để trống 2 ô OAuth** (Gemini tự đăng ký client qua
    DCR rồi chạy PKCE).
-3. Trong chat: `@LocalReadOnly liệt kê các root và đọc README.md`.
+3. Trong chat: `@Solo-Code-ReadLocal liệt kê các root và đọc README.md`.
 
 Kiểm chứng:
 
@@ -144,7 +144,7 @@ curl -X POST https://<host>/mcp                              # 401 (đúng)
 ```
 
 > Tên `@mention` là **tên connector bạn đặt** trong Gemini. Server đặt
-> `serverInfo.name = Solo-Code-MCP` (đổi bằng `MCP_SERVER_NAME`), nhưng chip
+> `serverInfo.name = Solo-Code-ReadLocal` (đổi bằng `MCP_SERVER_NAME`), nhưng chip
 > trong chat theo tên connector.
 
 ---
@@ -183,7 +183,7 @@ node context-packer/pack-prompt.js ledger --show --cwd "F:\Project\MyApp"
 node context-packer/pack-prompt.js ledger --reset --cwd "F:\Project\MyApp"
 ```
 
-Prompt sinh ra bắt đầu bằng `@LocalReadOnly ` và gồm: `git status --short`,
+Prompt sinh ra bắt đầu bằng `@Solo-Code-ReadLocal ` và gồm: `git status --short`,
 `git diff --stat`, `<PROJECT_STATE_LEDGER>`, 2 lượt trao đổi gần nhất, đề bài.
 
 - `--mode` chỉ nhận `plan` hoặc `dialectic`; giá trị khác **báo lỗi**.
@@ -291,9 +291,9 @@ Biến môi trường chính:
 | `MCP_PUBLIC_HOST` | placeholder | Domain public của MCP server |
 | `MCP_AUTH_MODE` | `both` khi có host | `oauth` / `both` / `path` (không khuyến nghị) |
 | `MCP_PORT` | `8091` | Port server nội bộ |
-| `MCP_SERVER_NAME` | `Solo-Code-MCP` | `serverInfo.name` |
+| `MCP_SERVER_NAME` | `Solo-Code-ReadLocal` | `serverInfo.name` |
 | `MCP_ROOTS_FILE` | `mcp-server/roots.json` | Danh sách thư mục thêm |
-| `MCP_MENTION` | `@LocalReadOnly` | Mention trong prompt packer/ledger |
+| `MCP_MENTION` | `@Solo-Code-ReadLocal` | Mention trong prompt packer/ledger |
 | `NEON_BRIDGE_HOME` | `<repo>/runtime_data` | Nơi lưu turns/ledger/log |
 | `NEON_LOG_LEVEL` | `info` | `debug|info|warn|error|silent` |
 

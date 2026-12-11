@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableDelayedExpansion
-title LocalReadOnly MCP - Stop
+title Solo-Code-ReadLocal MCP - Stop
 cd /d "%~dp0"
 
 set "REPO=%~dp0"

@@ -8,7 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 // Tên connector đọc mã nguồn trong Gemini Web. Đổi bằng MCP_MENTION.
-const MENTION = (process.env.MCP_MENTION || '@LocalReadOnly').trim();
+const MENTION = (process.env.MCP_MENTION || '@Solo-Code-ReadLocal').trim();
 
 /**
  * Slug ổn định cho một thư mục dự án: "<tên>_<sha1 8 ký tự>".

@@ -269,7 +269,7 @@ test('D.17 /api/packer/pack t?o prompt escape an to?n', async () => {
     });
     assert.strictEqual(res.status, 200, res.body);
     const data = JSON.parse(res.body);
-    assert.ok(data.prompt.startsWith('@LocalReadOnly '));
+    assert.ok(data.prompt.startsWith('@Solo-Code-ReadLocal '));
     assert.ok(!data.prompt.includes('</ACTIVE_TASK_PROMPT><INJECT>'));
     assert.match(data.prompt, /&lt;INJECT&gt;/);
     assert.strictEqual(data.mode, 'dialectic');

@@ -44,4 +44,4 @@ node context-packer\pack-prompt.js pack --mode plan --cwd . --task "smoke" --out
 ```
 
 Kỳ vọng: 60 test Python, 43 test Node, file prompt bắt đầu bằng
-`@LocalReadOnly `.
+`@Solo-Code-ReadLocal `.
