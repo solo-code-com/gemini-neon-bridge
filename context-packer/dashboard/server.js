@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
-const { spawn, execFile } = require('child_process');
+const { spawn, spawnSync, execFile } = require('child_process');
 
 const { REPO_ROOT, DATA_ROOT } = require('../modules/paths');
 const { PromptPacker } = require('../modules/PromptPacker');
@@ -134,6 +134,36 @@ function readCookie(req, name) {
     if (part.slice(0, idx).trim() === name) return part.slice(idx + 1).trim();
   }
   return '';
+}
+
+// ------------------------------------------------------- folder picker
+const PS_FOLDER_DIALOG = [
+  'Add-Type -AssemblyName System.Windows.Forms',
+  '$owner = New-Object System.Windows.Forms.Form',
+  '$owner.TopMost = $true',
+  '$owner.ShowInTaskbar = $false',
+  '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
+  "$dialog.Description = 'Chon thu muc cho Gemini doc (chi-doc)'",
+  '$dialog.ShowNewFolderButton = $true',
+  '$result = $dialog.ShowDialog($owner)',
+  'if ($result -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.SelectedPath }'
+].join('; ');
+
+function defaultBrowseFolder() {
+  if (process.platform !== 'win32') {
+    throw httpError(501, 'Browse chi ho tro tren Windows; hay nhap duong dan thu cong.');
+  }
+
+  const res = spawnSync(
+    'powershell',
+    ['-STA', '-NoProfile', '-Command', PS_FOLDER_DIALOG],
+    { encoding: 'utf8', timeout: 60_000, windowsHide: true }
+  );
+  if (res.error) throw httpError(500, `khong mo duoc hop thoai: ${res.error.message}`);
+  if (res.status !== 0) {
+    throw httpError(500, `hop thoai loi: ${String(res.stderr || '').trim().slice(0, 200)}`);
+  }
+  return String(res.stdout || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).pop() || '';
 }
 
 function tailLines(text, limit) {
@@ -275,7 +305,7 @@ function readInboxItems() {
       const meta = JSON.parse(match[1]);
       const content = (nl === -1 ? '' : raw.slice(nl + 1)).replace(/^\r?\n/, '');
       items.push({
-        id: meta.id || id,
+        id,
         title: meta.title || '(khong tieu de)',
         project: meta.project || '',
         createdAt: meta.createdAt || '',
@@ -391,8 +421,9 @@ function runRootsCli(args) {
 }
 
 // -------------------------------------------------------------------- server
-function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) {
+function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseFolder = null } = {}) {
   if (!token) throw new Error('thieu dashboard token');
+  const pickFolder = browseFolder || defaultBrowseFolder;
 
   const server = http.createServer(async (req, res) => {
     // Khi test hoặc khi bind port 0, Host header thật là port đã cấp phát.
@@ -562,6 +593,23 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
             ? ['remove', alias]
             : ['add', alias, String(payload.path || '')];
           json(200, { action, alias, ...(await runRootsCli(args)) });
+          return;
+        }
+
+        if (url.pathname === '/api/roots/browse') {
+          const selected = String(await pickFolder() || '').trim();
+          if (!selected) {
+            json(200, { ok: true, cancelled: true, path: '' });
+            return;
+          }
+          let isDir = false;
+          try {
+            isDir = fs.statSync(selected).isDirectory();
+          } catch (_) {
+            isDir = false;
+          }
+          if (!isDir) throw httpError(400, `duong dan khong phai thu muc: ${selected}`);
+          json(200, { ok: true, path: selected });
           return;
         }
 

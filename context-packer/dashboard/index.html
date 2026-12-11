@@ -168,6 +168,7 @@
         <div class="row" style="margin-top:12px">
           <input id="rootAlias" placeholder="alias (vd docs)" size="14" />
           <input id="rootPath" placeholder="D:\Tailieu" size="42" />
+          <button id="browseRoot">Browse…</button>
           <button class="primary" id="addRoot">Thêm</button>
           <span class="muted">Chọn thư mục bằng hộp thoại: chạy <code>Roots.bat</code></span>
         </div>
@@ -300,6 +301,7 @@
       <div class="body">
         <div class="row" style="margin-bottom:10px">
           <button class="primary" id="inboxCopy">Copy đề bài</button>
+          <button id="inboxToPacker">Chuyển sang Context Packer</button>
           <button id="inboxToggle">Đánh dấu đã xong</button>
           <button class="danger" id="inboxDelete">Xoá</button>
           <span class="muted mono" id="inboxMeta"></span>
@@ -713,6 +715,7 @@
     $('inboxToggle').textContent = pending ? 'Đánh dấu đã xong' : 'Mở lại';
     $('inboxToggle').disabled = !inboxSelected;
     $('inboxCopy').disabled = !inboxSelected;
+    $('inboxToPacker').disabled = !inboxSelected;
     $('inboxDelete').disabled = !inboxSelected;
   }
 
@@ -773,6 +776,41 @@
     toast(ok ? 'Đã copy đề bài — dán cho IDE Agent' : 'Không copy được — chọn và Ctrl+C');
   }
 
+  function inboxToPacker() {
+    if (!inboxSelected) return;
+    switchTab('packer');
+    $('packTask').value = inboxSelected.content;
+    $('packTask').dispatchEvent(new Event('input', { bubbles: true }));
+    $('packTask').focus();
+    toast('Đã đổ đề bài vào Context Packer');
+  }
+
+  async function browseRoot() {
+    const btn = $('browseRoot');
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Đang mở…';
+    try {
+      const res = await api('/api/roots/browse', { method: 'POST', body: '{}' });
+      if (res.cancelled) {
+        toast('Đã huỷ chọn thư mục');
+        return;
+      }
+      $('rootPath').value = res.path;
+      if (!$('rootAlias').value.trim()) {
+        const base = String(res.path).split(/[\\/]/).filter(Boolean).pop() || '';
+        const alias = base.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+        if (/^[a-z][a-z0-9_-]*$/.test(alias)) $('rootAlias').value = alias;
+      }
+      toast('Đã chọn thư mục');
+    } catch (err) {
+      toast('Lỗi: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
   // ------------------------------------------------------------- events
   document.addEventListener('click', (e) => {
     const tab = e.target.getAttribute && e.target.getAttribute('data-tab');
@@ -787,6 +825,7 @@
 
   $('refresh').addEventListener('click', loadStatus);
   $('addRoot').addEventListener('click', addRoot);
+  $('browseRoot').addEventListener('click', browseRoot);
   $('reloadLogs').addEventListener('click', loadLogs);
   $('logEvent').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadLogs(); });
 
@@ -815,6 +854,7 @@
   $('inboxToggle').addEventListener('click', inboxToggle);
   $('inboxDelete').addEventListener('click', inboxDelete);
   $('inboxCopy').addEventListener('click', inboxCopy);
+  $('inboxToPacker').addEventListener('click', inboxToPacker);
   updateInboxButtons();
 
   loadStatus();

@@ -20,9 +20,9 @@ const dash = require('../dashboard/server');
 
 const TOKEN = 'test-token-0123456789';
 
-function startServer() {
+function startServer(options = {}) {
   return new Promise((resolve) => {
-    const server = dash.createServer({ token: TOKEN, port: 0 });
+    const server = dash.createServer({ token: TOKEN, port: 0, ...options });
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address();
       resolve({ server, port });
@@ -509,4 +509,80 @@ test('I.4 /api/inbox chặn thiếu token và Origin lạ', async () => {
   } finally {
     server.close();
   }
+});
+
+// ------------------------------------------- polish: id, browse, hand-off
+test('R.1 /api/inbox dùng id theo tên file, bỏ qua meta.id lệch', async () => {
+  const { server, port } = await startServer();
+  try {
+    const dir = dash.INBOX_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    const fileId = '20261211-150000-file-id-aaaa';
+    fs.mkdirSync(dir, { recursive: true });
+    const meta = JSON.stringify({
+      id: 'meta-id-khac-hoan-toan',
+      title: 'Lệch id',
+      project: '',
+      createdAt: '2026-12-11T15:00:00',
+      status: 'pending'
+    });
+    fs.writeFileSync(path.join(dir, `${fileId}.md`),
+      `<!-- inbox-meta: ${meta} -->\n\nnoi dung\n`, 'utf8');
+
+    const list = JSON.parse((await request({ port, pathName: `/api/inbox?token=${TOKEN}` })).body);
+    assert.strictEqual(list.items.length, 1);
+    assert.strictEqual(list.items[0].id, fileId);
+
+    const toggle = await postJson(port, '/api/inbox/status', { id: fileId, status: 'done' });
+    assert.strictEqual(toggle.status, 200, toggle.body);
+  } finally {
+    server.close();
+  }
+});
+
+test('R.2 /api/roots/browse trả path, xử lý huỷ, chặn thiếu token/Origin lạ', async () => {
+  const picked = fs.mkdtempSync(path.join(os.tmpdir(), 'browse-pick-'));
+  const withPath = await startServer({ browseFolder: async () => picked });
+  try {
+    const ok = await postJson(withPath.port, '/api/roots/browse', {});
+    assert.strictEqual(ok.status, 200, ok.body);
+    const data = JSON.parse(ok.body);
+    assert.strictEqual(data.ok, true);
+    assert.strictEqual(data.path, picked);
+
+    const noToken = await request({
+      port: withPath.port,
+      method: 'POST',
+      pathName: '/api/roots/browse',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.strictEqual(noToken.status, 403);
+
+    const badOrigin = await postJson(
+      withPath.port,
+      '/api/roots/browse',
+      {},
+      { origin: 'https://evil.example' }
+    );
+    assert.strictEqual(badOrigin.status, 403);
+  } finally {
+    withPath.server.close();
+  }
+
+  const cancelled = await startServer({ browseFolder: async () => '' });
+  try {
+    const res = await postJson(cancelled.port, '/api/roots/browse', {});
+    const data = JSON.parse(res.body);
+    assert.strictEqual(data.cancelled, true);
+    assert.strictEqual(data.path, '');
+  } finally {
+    cancelled.server.close();
+  }
+});
+
+test('R.3 index.html có nút Browse và Inbox-to-Packer', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'index.html'), 'utf8');
+  assert.match(html, /id="browseRoot"/);
+  assert.match(html, /id="inboxToPacker"/);
 });
