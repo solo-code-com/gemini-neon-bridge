@@ -11,6 +11,7 @@ const { execFileSync } = require('child_process');
 
 const { DATA_ROOT } = require('./paths');
 const { MENTION, makeProjectSlug } = require('./config');
+const { detectHarness, formatHarnessXml } = require('./harnessDetector');
 
 const TURNS_DIR = path.join(DATA_ROOT, 'turns');
 const MAX_STORED_TURNS = 6;
@@ -162,6 +163,8 @@ class PromptPacker {
     ];
 
     if (ledger) blocks.push('', ledger);
+    const harness = detectHarness(this.projectDir);
+    if (harness) blocks.push('', formatHarnessXml(harness));
     if (turnsXml) {
       blocks.push('', '<RECENT_SESSION_DIGEST>', turnsXml, '</RECENT_SESSION_DIGEST>');
     }

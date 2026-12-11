@@ -630,4 +630,132 @@ test('R.3 index.html có nút Browse và Inbox-to-Packer', () => {
   assert.match(html, /id="inboxClearDone"/);
   assert.match(html, /Thao tác/);
   assert.match(html, /Chờ giao/);
+  assert.match(html, /id="inboxExportHandoff"/);
+  assert.match(html, /id="harnessBadge"/);
+});
+
+// ----------------------------------------------------- Solo-Code Harness
+function makeHarnessProject() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-proj-'));
+  fs.writeFileSync(path.join(dir, '.harness.lock'), [
+    '[harness]',
+    'version = "4.4.0"',
+    'mode = "root"',
+    '',
+    '[boundaries]',
+    'dirs = [".kilo", ".gemini", ".opencode", ".contracts", ".agents"]',
+    'shared_dirs = [".github", ".vscode", "tools"]',
+    '',
+    '[shared_files]',
+    'paths = [".github/workflows/ci.yml", ".vscode/mcp.json", "tools/a.py"]'
+  ].join('\n'), 'utf8');
+  fs.writeFileSync(path.join(dir, '.harness-tier'), 'client\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# agents\n', 'utf8');
+  fs.mkdirSync(path.join(dir, '.gemini', 'antigravity', 'handoff', 'inbox'), { recursive: true });
+  return dir;
+}
+
+test('S.1 /api/packer/state trả harness null hoặc object đầy đủ', async () => {
+  const { server, port } = await startServer();
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'plain-proj-'));
+  const harness = makeHarnessProject();
+  try {
+    const none = JSON.parse((await request({
+      port,
+      pathName: `/api/packer/state?token=${TOKEN}&cwd=${encodeURIComponent(plain)}`
+    })).body);
+    assert.strictEqual(none.harness, null);
+
+    const full = JSON.parse((await request({
+      port,
+      pathName: `/api/packer/state?token=${TOKEN}&cwd=${encodeURIComponent(harness)}`
+    })).body);
+    assert.strictEqual(full.harness.version, '4.4.0');
+    assert.strictEqual(full.harness.mode, 'root');
+    assert.strictEqual(full.harness.tier, 'client');
+    assert.strictEqual(full.harness.dirs.length, 5);
+    assert.strictEqual(full.harness.sharedDirs.length, 3);
+    assert.strictEqual(full.harness.sharedFilesCount, 3);
+    assert.ok(full.harness.handoffInboxDir);
+  } finally {
+    server.close();
+  }
+});
+
+test('S.2 export-handoff ghi đúng frontmatter và không ghi đè', async () => {
+  const { server, port } = await startServer();
+  const harness = makeHarnessProject();
+  try {
+    const dir = dash.INBOX_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    const id = '20261211-170000-export-me-abcd';
+    writeInboxItem(dir, {
+      id,
+      title: 'Xuất handoff',
+      project: 'p',
+      createdAt: '2026-12-11T17:00:00',
+      content: '# Nội dung\nDòng 2'
+    });
+
+    const first = await postJson(port, '/api/inbox/export-handoff', { id, cwd: harness });
+    assert.strictEqual(first.status, 200, first.body);
+    const data = JSON.parse(first.body);
+    assert.strictEqual(data.ok, true);
+    assert.ok(fs.existsSync(data.file));
+    assert.match(data.relPath, /^\.gemini\/antigravity\/handoff\/inbox\/export-me-plan\.md$/);
+
+    const body = fs.readFileSync(data.file, 'utf8');
+    assert.match(body, /^---\nslug: export-me\n/);
+    assert.match(body, /from: gemini-web/);
+    assert.match(body, new RegExp(`source_inbox_id: ${id}`));
+    assert.match(body, /status: pending/);
+    assert.match(body, /# Xuất handoff/);
+    assert.match(body, /# Nội dung\nDòng 2/);
+
+    const second = await postJson(port, '/api/inbox/export-handoff', { id, cwd: harness });
+    assert.strictEqual(second.status, 200, second.body);
+    const data2 = JSON.parse(second.body);
+    assert.notStrictEqual(data2.file, data.file);
+    assert.match(data2.file, /export-me-abcd-plan\.md$/);
+    assert.strictEqual(fs.readFileSync(data.file, 'utf8'), body, 'file đầu không bị đổi');
+  } finally {
+    server.close();
+  }
+});
+
+test('S.3 export-handoff từ chối dự án không harness, id sai, thiếu token/Origin lạ', async () => {
+  const { server, port } = await startServer();
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'plain-proj-'));
+  const harness = makeHarnessProject();
+  try {
+    const dir = dash.INBOX_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    const id = '20261211-180000-bad-case-eeee';
+    writeInboxItem(dir, { id, title: 'T', createdAt: '2026-12-11T18:00:00', content: 'x' });
+
+    const noHarness = await postJson(port, '/api/inbox/export-handoff', { id, cwd: plain });
+    assert.strictEqual(noHarness.status, 400);
+
+    const badId = await postJson(port, '/api/inbox/export-handoff', { id: '../secret', cwd: harness });
+    assert.strictEqual(badId.status, 400);
+
+    const noToken = await request({
+      port,
+      method: 'POST',
+      pathName: '/api/inbox/export-handoff',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, cwd: harness })
+    });
+    assert.strictEqual(noToken.status, 403);
+
+    const badOrigin = await postJson(
+      port,
+      '/api/inbox/export-handoff',
+      { id, cwd: harness },
+      { origin: 'https://evil.example' }
+    );
+    assert.strictEqual(badOrigin.status, 403);
+  } finally {
+    server.close();
+  }
 });

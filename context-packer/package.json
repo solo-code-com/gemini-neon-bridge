@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "node --test test/packer.test.js test/dashboard.test.js",
-    "check": "node --check pack-prompt.js && node --check modules/config.js && node --check modules/PromptPacker.js && node --check modules/LivingLedgerEngine.js && node --check modules/logger.js && node --check modules/paths.js && node --check dashboard/server.js",
+    "check": "node --check pack-prompt.js && node --check modules/config.js && node --check modules/harnessDetector.js && node --check modules/PromptPacker.js && node --check modules/LivingLedgerEngine.js && node --check modules/logger.js && node --check modules/paths.js && node --check dashboard/server.js",
     "start:dashboard": "node dashboard/server.js"
   },
   "engines": {

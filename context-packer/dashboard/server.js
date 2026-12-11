@@ -18,6 +18,7 @@ const { spawn, spawnSync, execFile } = require('child_process');
 const { REPO_ROOT, DATA_ROOT } = require('../modules/paths');
 const { PromptPacker } = require('../modules/PromptPacker');
 const { LivingLedgerEngine } = require('../modules/LivingLedgerEngine');
+const { detectHarness } = require('../modules/harnessDetector');
 const log = require('../modules/logger');
 
 const HOST = '127.0.0.1';
@@ -550,7 +551,8 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
           turnsFile: packer.turnsFile,
           turns: packer.loadTurns(),
           gitStatus: packer.gitStatusShort(),
-          gitDiffStat: packer.gitDiffStat()
+          gitDiffStat: packer.gitDiffStat(),
+          harness: detectHarness(cwd)
         });
         return;
       }
@@ -706,6 +708,53 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
           }
           log.info('inbox.clear_done', { deleted });
           json(200, { ok: true, deleted });
+          return;
+        }
+
+        if (url.pathname === '/api/inbox/export-handoff') {
+          const id = String(payload.id || '').trim();
+          if (!INBOX_ID_RE.test(id)) throw httpError(400, 'id khong hop le');
+          const cwd = resolveProjectDir(payload.cwd);
+
+          const harness = detectHarness(cwd);
+          if (!harness || !harness.handoffInboxDir) {
+            throw httpError(
+              400,
+              'Du an khong co .harness.lock hoac .gemini/antigravity/handoff/inbox/'
+            );
+          }
+
+          const item = readInboxItems().find((i) => i.id === id);
+          if (!item) throw httpError(404, 'khong thay muc inbox');
+
+          const parts = id.split('-');
+          const slug = (parts.slice(2, -1).join('-').replace(/[^a-z0-9-]/g, '') || 'task');
+          let file = path.join(harness.handoffInboxDir, `${slug}-plan.md`);
+          if (fs.existsSync(file)) {
+            file = path.join(harness.handoffInboxDir, `${slug}-${parts[parts.length - 1]}-plan.md`);
+          }
+          if (fs.existsSync(file)) throw httpError(409, 'file dich da ton tai');
+
+          const title = String(item.title || '').replace(/\s+/g, ' ').trim();
+          const body = [
+            '---',
+            `slug: ${slug}`,
+            `created: ${new Date().toISOString()}`,
+            'from: gemini-web',
+            `source_inbox_id: ${id}`,
+            'status: pending',
+            '---',
+            '',
+            `# ${title}`,
+            '',
+            String(item.content || '').trim(),
+            ''
+          ].join('\n');
+
+          writeFileAtomic(file, body);
+          const relPath = path.relative(cwd, file).split(path.sep).join('/');
+          log.info('inbox.export_handoff', { id, cwd, file });
+          json(200, { ok: true, file, relPath });
           return;
         }
       }

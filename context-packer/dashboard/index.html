@@ -234,6 +234,7 @@
           <datalist id="cwdOptions"></datalist>
           <button class="primary" id="loadPacker">Mở dự án</button>
           <span class="tag" id="turnsBadge">Đang nhớ 0/6 lượt trao đổi</span>
+          <span class="tag ok hidden" id="harnessBadge"></span>
         </div>
         <details style="margin-top:10px">
           <summary class="muted">Thay đổi file gần đây trong dự án</summary>
@@ -341,6 +342,7 @@
         <div class="row" style="margin-bottom:10px">
           <button class="primary" id="inboxCopy">Copy đề bài</button>
           <button id="inboxToPacker">Đem sang tạo yêu cầu mới</button>
+          <button id="inboxExportHandoff" class="hidden">Gửi sang Handoff dự án</button>
           <button id="inboxToggle">Đánh dấu đã xong</button>
           <button class="danger" id="inboxDelete">Xoá</button>
           <span class="muted mono" id="inboxMeta"></span>
@@ -424,7 +426,14 @@
         loadPackerState();
       }
     }
-    if (name === 'inbox') fetchInbox();
+    if (name === 'inbox') {
+      const savedCwd = $('packerCwd').value || localStorage.getItem('packer_cwd') || '';
+      if (savedCwd) {
+        $('packerCwd').value = savedCwd;
+        if (!packerState || packerState.cwd !== savedCwd) loadPackerState();
+      }
+      fetchInbox();
+    }
   }
 
   function fillCwdOptions() {
@@ -604,6 +613,17 @@
 
   function renderPacker(state) {
     $('turnsBadge').textContent = `Đang nhớ ${(state.turns || []).length}/6 lượt trao đổi`;
+
+    const harness = state.harness;
+    const harnessBadge = $('harnessBadge');
+    if (harness) {
+      harnessBadge.textContent = `Harness v${harness.version || '?'} (${harness.tier})`;
+      harnessBadge.classList.remove('hidden');
+    } else {
+      harnessBadge.textContent = '';
+      harnessBadge.classList.add('hidden');
+    }
+    updateInboxButtons();
     $('packerGit').textContent = state.gitStatus || '(clean)';
     $('packerLedgerPath').textContent = state.ledgerPath || '';
 
@@ -813,6 +833,13 @@
     $('inboxToPacker').disabled = !inboxSelected;
     $('inboxDelete').disabled = !inboxSelected;
     $('inboxHint').classList.toggle('hidden', Boolean(inboxSelected));
+
+    const canExport = Boolean(
+      packerState && packerState.harness && packerState.harness.handoffInboxDir
+    );
+    const exportBtn = $('inboxExportHandoff');
+    exportBtn.classList.toggle('hidden', !canExport);
+    exportBtn.disabled = !(canExport && inboxSelected);
   }
 
   async function fetchInbox() {
@@ -883,6 +910,21 @@
       toast(`Đã xoá ${res.deleted} mục đã xong`);
       await fetchInbox();
       loadStatus();
+    } catch (err) {
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
+  async function inboxExportHandoff() {
+    if (!inboxSelected) return;
+    const cwd = (packerState && packerState.cwd) || currentCwd();
+    if (!cwd) return toast('Chọn dự án ở tab 2 trước');
+    try {
+      const res = await api('/api/inbox/export-handoff', {
+        method: 'POST',
+        body: JSON.stringify({ id: inboxSelected.id, cwd })
+      });
+      toast(`Đã ghi ${res.relPath || res.file} — mở IDE/solocode-orchestrator để chạy tiếp`);
     } catch (err) {
       toast('Lỗi: ' + err.message);
     }
@@ -991,6 +1033,7 @@
   $('inboxDelete').addEventListener('click', inboxDelete);
   $('inboxCopy').addEventListener('click', inboxCopy);
   $('inboxToPacker').addEventListener('click', inboxToPacker);
+  $('inboxExportHandoff').addEventListener('click', inboxExportHandoff);
   updateInboxButtons();
 
   loadStatus();

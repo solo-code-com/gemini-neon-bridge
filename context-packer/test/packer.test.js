@@ -14,6 +14,7 @@ process.env.NEON_LOG_FILE = '0';
 
 const { PromptPacker, MENTION } = require('../modules/PromptPacker');
 const { LivingLedgerEngine } = require('../modules/LivingLedgerEngine');
+const { detectHarness, formatHarnessXml } = require('../modules/harnessDetector');
 
 const CLI = path.resolve(__dirname, '..', 'pack-prompt.js');
 
@@ -444,4 +445,73 @@ test('C.11 --out chỉ ghi đè khi có --force', () => {
   });
   assert.strictEqual(forced.status, 0, forced.stderr);
   assert.ok(fs.readFileSync(out, 'utf8').startsWith('@Solo-Code-ReadLocal '));
+});
+
+// --------------------------------------------------------- Solo-Code Harness
+function makeHarnessProject(tier = 'public') {
+  const dir = makeProject();
+  fs.writeFileSync(path.join(dir, '.harness.lock'), [
+    '[harness]',
+    'version = "4.4.0"',
+    'mode = "deploy"',
+    '',
+    '[boundaries]',
+    'dirs = [',
+    '  ".kilo",',
+    '  ".gemini",',
+    '  "<script>",',
+    ']',
+    'shared_dirs = ["tools", ".github"]',
+    '',
+    '[shared_files]',
+    'paths = [',
+    '  "tools/a.py",',
+    '  ".github/workflows/ci.yml",',
+    ']'
+  ].join('\n'), 'utf8');
+  fs.writeFileSync(path.join(dir, '.harness-tier'), `${tier}\n`, 'utf8');
+  fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# agents\n', 'utf8');
+  fs.mkdirSync(path.join(dir, '.gemini', 'antigravity', 'handoff', 'inbox'), { recursive: true });
+  return dir;
+}
+
+test('H.1 dự án thường: không phát hiện harness, prompt không đổi', () => {
+  const dir = makeProject();
+  const { packer } = makePacker(dir);
+
+  assert.strictEqual(detectHarness(dir), null);
+  assert.ok(!packer.buildPrompt({ mode: 'plan', task: 'T' }).includes('<HARNESS_CONTEXT'));
+});
+
+test('H.2 parse .harness.lock: version, mode, tier, dirs, shared', () => {
+  const dir = makeHarnessProject();
+  const info = detectHarness(dir);
+
+  assert.ok(info);
+  assert.strictEqual(info.version, '4.4.0');
+  assert.strictEqual(info.mode, 'deploy');
+  assert.strictEqual(info.tier, 'public');
+  assert.deepStrictEqual(info.dirs, ['.kilo', '.gemini', '<script>']);
+  assert.deepStrictEqual(info.sharedDirs, ['tools', '.github']);
+  assert.strictEqual(info.sharedFilesCount, 2);
+  assert.strictEqual(info.hasAgentsMd, true);
+  assert.ok(info.handoffInboxDir && fs.statSync(info.handoffInboxDir).isDirectory());
+});
+
+test('H.3 tier thiếu hoặc sai mặc định là client', () => {
+  const dir = makeHarnessProject('khong-hop-le');
+  assert.strictEqual(detectHarness(dir).tier, 'client');
+});
+
+test('H.4 prompt có HARNESS_CONTEXT và escape XML an toàn', () => {
+  const dir = makeHarnessProject();
+  const { packer } = makePacker(dir);
+
+  const prompt = packer.buildPrompt({ mode: 'plan', task: 'T' });
+  assert.match(prompt, /<HARNESS_CONTEXT mode="deploy" tier="public" version="4\.4\.0">/);
+  assert.match(prompt, /shared_files_count="2"/);
+  assert.match(prompt, /&lt;script&gt;/);
+  assert.ok(!prompt.includes('<script>'));
+  assert.match(prompt, /BOUNDARY_DIRS/);
+  assert.match(prompt, /Scope Fence/);
 });
