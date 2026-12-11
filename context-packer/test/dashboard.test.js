@@ -12,6 +12,9 @@ const path = require('path');
 // Cô lập runtime_data (turns/ledger/log) cho test dashboard.
 process.env.NEON_BRIDGE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-home-'));
 process.env.NEON_LOG_CONSOLE = '0';
+process.env.MCP_INBOX_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-inbox-'));
+// Rỗng để /api/status không gọi mạng tới domain thật.
+process.env.MCP_PUBLIC_HOST = '';
 
 const dash = require('../dashboard/server');
 
@@ -367,6 +370,117 @@ test('D.21 gi?i h?n body: 64 KB cho route th??ng, 512 KB cho record', async () =
     const hugeReply = 'C'.repeat(600 * 1024);
     const rejected = await postJson(port, '/api/packer/record', { cwd, role: 'web', content: hugeReply });
     assert.strictEqual(rejected.status, 413);
+  } finally {
+    server.close();
+  }
+});
+
+// ------------------------------------------------------------- Task Inbox
+function writeInboxItem(dir, { id, title, project = '', createdAt, status = 'pending', content }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const meta = JSON.stringify({ id, title, project, createdAt, status }).replace(/-->/g, '--\\u003e');
+  fs.writeFileSync(path.join(dir, `${id}.md`), `<!-- inbox-meta: ${meta} -->\n\n${content}\n`, 'utf8');
+}
+
+test('I.1 /api/inbox trả đề bài mới nhất trước, đúng nội dung', async () => {
+  const { server, port } = await startServer();
+  try {
+    const dir = dash.INBOX_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    writeInboxItem(dir, {
+      id: '20261211-100000-old-task-aaaa',
+      title: 'Cũ',
+      project: 'demo',
+      createdAt: '2026-12-11T10:00:00',
+      content: '# Cũ\nnội dung cũ'
+    });
+    writeInboxItem(dir, {
+      id: '20261211-110000-new-task-bbbb',
+      title: 'Mới',
+      createdAt: '2026-12-11T11:00:00',
+      content: '# Mới\nnội dung mới'
+    });
+
+    const res = await request({ port, pathName: `/api/inbox?token=${TOKEN}` });
+    assert.strictEqual(res.status, 200, res.body);
+    const { items } = JSON.parse(res.body);
+    assert.strictEqual(items.length, 2);
+    assert.strictEqual(items[0].id, '20261211-110000-new-task-bbbb');
+    assert.strictEqual(items[0].title, 'Mới');
+    assert.match(items[0].content, /nội dung mới/);
+    assert.strictEqual(items[1].project, 'demo');
+  } finally {
+    server.close();
+  }
+});
+
+test('I.2 status pending -> done, giữ nguyên thân, cập nhật badge', async () => {
+  const { server, port } = await startServer();
+  try {
+    const dir = dash.INBOX_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    const id = '20261211-120000-toggle-me-cccc';
+    writeInboxItem(dir, { id, title: 'Toggle', createdAt: '2026-12-11T12:00:00', content: '# Body\nDòng 2' });
+
+    const before = JSON.parse((await request({ port, pathName: `/api/status?token=${TOKEN}` })).body);
+    assert.strictEqual(before.inbox.pending, 1);
+    assert.strictEqual(before.inbox.total, 1);
+
+    const res = await postJson(port, '/api/inbox/status', { id, status: 'done' });
+    assert.strictEqual(res.status, 200, res.body);
+
+    const raw = fs.readFileSync(path.join(dir, `${id}.md`), 'utf8');
+    assert.match(raw, /"status":\s*"done"/);
+    assert.match(raw, /# Body\nDòng 2/);
+
+    const after = JSON.parse((await request({ port, pathName: `/api/status?token=${TOKEN}` })).body);
+    assert.strictEqual(after.inbox.pending, 0);
+    assert.strictEqual(after.inbox.total, 1);
+
+    const pendingOnly = JSON.parse(
+      (await request({ port, pathName: `/api/inbox?status=pending&token=${TOKEN}` })).body
+    );
+    assert.strictEqual(pendingOnly.items.length, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('I.3 xoá đề bài; id traversal bị chặn 400', async () => {
+  const { server, port } = await startServer();
+  try {
+    const dir = dash.INBOX_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    const id = '20261211-130000-delete-me-dddd';
+    writeInboxItem(dir, { id, title: 'Del', createdAt: '2026-12-11T13:00:00', content: 'x' });
+
+    const bad = await postJson(port, '/api/inbox/delete', { id: '../secret' });
+    assert.strictEqual(bad.status, 400);
+
+    const res = await postJson(port, '/api/inbox/delete', { id });
+    assert.strictEqual(res.status, 200, res.body);
+    assert.strictEqual(fs.existsSync(path.join(dir, `${id}.md`)), false);
+
+    const again = await postJson(port, '/api/inbox/delete', { id });
+    assert.strictEqual(again.status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('I.4 /api/inbox chặn thiếu token và Origin lạ', async () => {
+  const { server, port } = await startServer();
+  try {
+    const noToken = await request({ port, pathName: '/api/inbox' });
+    assert.strictEqual(noToken.status, 403);
+
+    const badOrigin = await postJson(
+      port,
+      '/api/inbox/status',
+      { id: '20261211-140000-x-eeee', status: 'done' },
+      { origin: 'https://evil.example' }
+    );
+    assert.strictEqual(badOrigin.status, 403);
   } finally {
     server.close();
   }

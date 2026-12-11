@@ -1,8 +1,11 @@
 import fnmatch
+import json
 import os
 import re
 import secrets
 import subprocess
+import unicodedata
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -150,6 +153,42 @@ READ_ONLY_ANNOTATIONS = {
     "idempotentHint": True,
     "openWorldHint": False,
 }
+
+# Tool duy nhat duoc ghi: chi ghi mot file .md vao thu muc inbox cach ly.
+INBOX_WRITE_ANNOTATIONS = {
+    "readOnlyHint": False,
+    "destructiveHint": False,
+    "idempotentHint": False,
+    "openWorldHint": False,
+}
+
+INBOX_MAX_ITEMS = 100
+INBOX_MAX_CONTENT_BYTES = 65_536
+INBOX_MAX_TITLE_CHARS = 120
+INBOX_MAX_PROJECT_CHARS = 80
+
+
+def _resolve_inbox_dir() -> Path:
+    """Thu muc nhan de bai tu Gemini: MCP_INBOX_DIR > NEON_BRIDGE_HOME/inbox > repo/runtime_data/inbox."""
+    env_dir = os.environ.get("MCP_INBOX_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+    home = os.environ.get("NEON_BRIDGE_HOME")
+    if home:
+        return (Path(home).expanduser() / "inbox").resolve()
+    return Path(__file__).resolve().parent.parent / "runtime_data" / "inbox"
+
+
+INBOX_DIR = _resolve_inbox_dir()
+
+
+def _slugify_title(title: str) -> str:
+    """Bo dau, chi giu [a-z0-9-], toi da 40 ky tu; khong bao gio chua '/' hay '..'."""
+    normalized = unicodedata.normalize("NFKD", title)
+    ascii_text = normalized.encode("ascii", "ignore").decode("ascii").lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
+    slug = slug[:40].strip("-")
+    return slug or "task"
 
 
 def _is_blocked_file(path: Path) -> bool:
@@ -615,6 +654,61 @@ def git_audit(
         return out or "(Khong co thay doi diff)"
 
     raise ValueError("mode khong hop le. Dung: status | log | diff | diff_stat")
+
+
+@mcp.tool(annotations=INBOX_WRITE_ANNOTATIONS)
+def submit_task_spec(title: str, content: str, project: str = "") -> dict:
+    """Luu de bai da chot tu Gemini Web vao runtime_data/inbox (chi ghi thu muc cach ly).
+
+    Day la tool duy nhat co readOnlyHint=False: Gemini se hoi xac nhan truoc khi
+    ghi. Khong dung duong dan do model cung cap; ten file do server sinh.
+    """
+    clean_title = str(title or "").strip()
+    if not (1 <= len(clean_title) <= INBOX_MAX_TITLE_CHARS):
+        raise ValueError(f"title phai tu 1 den {INBOX_MAX_TITLE_CHARS} ky tu")
+
+    clean_content = str(content or "").strip()
+    if not clean_content:
+        raise ValueError("content khong duoc rong")
+    body_bytes = len(clean_content.encode("utf-8"))
+    if body_bytes > INBOX_MAX_CONTENT_BYTES:
+        raise ValueError("content vuot qua 64 KB")
+
+    clean_project = str(project or "").strip()
+    if len(clean_project) > INBOX_MAX_PROJECT_CHARS:
+        raise ValueError(f"project toi da {INBOX_MAX_PROJECT_CHARS} ky tu")
+
+    INBOX_DIR.mkdir(parents=True, exist_ok=True)
+    if sum(1 for _ in INBOX_DIR.glob("*.md")) >= INBOX_MAX_ITEMS:
+        raise ValueError("Inbox da day (toi da 100 muc). Hay don bot tren Dashboard.")
+
+    now = datetime.now()
+    task_id = f"{now:%Y%m%d-%H%M%S}-{_slugify_title(clean_title)}-{secrets.token_hex(2)}"
+    meta = {
+        "id": task_id,
+        "title": clean_title,
+        "project": clean_project,
+        "createdAt": now.isoformat(timespec="seconds"),
+        "status": "pending",
+    }
+    # '-->' trong JSON se dong comment HTML som; escape thanh \u003e.
+    meta_json = json.dumps(meta, ensure_ascii=False).replace("-->", "--\\u003e")
+
+    target = INBOX_DIR / f"{task_id}.md"
+    if target.exists():
+        raise ValueError("trung id, hay thu lai")
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(f"<!-- inbox-meta: {meta_json} -->\n\n{clean_content}\n", encoding="utf-8")
+    os.replace(tmp, target)
+
+    return {
+        "ok": True,
+        "id": task_id,
+        "title": clean_title,
+        "project": clean_project,
+        "bytes": body_bytes,
+        "status": "pending",
+    }
 
 
 if __name__ == "__main__":

@@ -11,11 +11,12 @@ Có 2 tiến trình chạy trên máy bạn:
 
 Nguyên tắc: **không có đường nào để AI ghi, xoá hoặc chạy lệnh trên máy bạn.**
 
-## 1. MCP server chỉ đọc
+## 1. MCP server: 9 tool đọc + 1 tool ghi Inbox
 
-- 9 tool đều có `readOnlyHint: true`: `list_roots`, `list_dir`, `find_files`, `read_file`, `read_file_lines`, `read_code_batch`, `search_code`, `list_symbols`, `git_audit`.
-- Không có `write_file`, `delete`, `run_command`.
-- `git_audit` là chỗ duy nhất chạy subprocess: chỉ 4 mode cố định (`status|log|diff|diff_stat`), `ref_spec` phải khớp regex whitelist.
+- 9 tool đọc có `readOnlyHint: true`: `list_roots`, `list_dir`, `find_files`, `read_file`, `read_file_lines`, `read_code_batch`, `search_code`, `list_symbols`, `git_audit`.
+- `submit_task_spec` là tool **duy nhất** ghi dữ liệu, có `readOnlyHint: false` để Gemini hiện hộp thoại xác nhận. Nó chỉ tạo một file `.md` trong `runtime_data/inbox/` (hoặc `MCP_INBOX_DIR`), không sửa code, không xoá, không chạy lệnh.
+- `submit_task_spec` validate: title 1–120 ký tự, content ≤ 64 KB UTF-8, project ≤ 80 ký tự, tối đa 100 file; tên file do server sinh (`YYYYMMDD-HHMMSS-<slug>-<4hex>`, slug bỏ dấu và chỉ còn `[a-z0-9-]`), ghi nguyên tử qua file tạm.
+- `git_audit` là chỗ duy nhất chạy subprocess: chỉ 4 mode cố định (`status|log|diff|diff_stat`), `ref_spec` phải khớp regex whitelist, `path_filter` không được bắt đầu bằng `-` hoặc `:`.
 - `read_file`/`read_file_lines`/`read_code_batch` có trần byte và trần số dòng để tránh treo hoặc nuốt cả file lớn.
 
 Nếu bạn sửa server để thêm tool ghi/shell, hãy coi đó là thay đổi phá vỡ mô hình bảo mật: một prompt injection ẩn trong tài liệu tải về có thể điều khiển tool đó.

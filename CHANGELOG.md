@@ -4,6 +4,26 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-11
+
+### Added
+
+- Tool MCP `submit_task_spec(title, content, project)`: Gemini Web lưu đề bài đã
+  chốt thành file `.md` trong `runtime_data/inbox/`. Đây là tool **duy nhất**
+  ghi dữ liệu; metadata `readOnlyHint: false` buộc Gemini hỏi xác nhận.
+- Tab **Inbox** trên dashboard: badge số việc chờ, lọc theo trạng thái, xem nội
+  dung, copy đề bài, đánh dấu xong/mở lại, xoá.
+- API `GET /api/inbox`, `POST /api/inbox/status`, `POST /api/inbox/delete`;
+  `/api/status` thêm `inbox.pending` / `inbox.total`.
+
+### Security
+
+- `submit_task_spec` chỉ ghi vào `MCP_INBOX_DIR` (mặc định
+  `runtime_data/inbox/`); tên file do server sinh, không nhận đường dẫn từ model.
+- Validate: title 1–120 ký tự, content ≤ 64 KB, project ≤ 80 ký tự, tối đa 100
+  file; slug bỏ dấu, chỉ `[a-z0-9-]`; ghi nguyên tử `tmp + os.replace`.
+- Dashboard validate `id` bằng regex và trả 400 với `../secret`.
+
 ## [2.0.0] - 2026-12-11
 
 Tái cấu trúc lớn: bỏ toàn bộ tự động hóa trình duyệt và xoay vòng tài khoản để

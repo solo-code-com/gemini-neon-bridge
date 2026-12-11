@@ -201,6 +201,23 @@ Click **Dashboard.bat** (hoặc `cd context-packer && npm run start:dashboard`) 
   quản lý thư mục đọc, xem log JSONL.
 - **Context Packer:** chọn `cwd`, đóng gói + copy prompt, lưu phản hồi (web/ide)
   kèm cập nhật ledger, xem/reset ledger và 6 lượt gần nhất.
+- **Inbox:** đề bài Gemini gửi xuống qua tool `submit_task_spec`; badge số việc
+  chờ, lọc trạng thái, copy đề bài cho IDE Agent, đánh dấu xong/mở lại, xoá.
+
+### Task Inbox (chiều Web → máy)
+
+Khi chốt xong kế hoạch trên Gemini, yêu cầu nó gọi
+`submit_task_spec` (Gemini sẽ hỏi xác nhận vì tool không read-only). Server
+validate rồi ghi **một file `.md`** vào `runtime_data/inbox/`:
+
+```
+<!-- inbox-meta: {"id":"20261211-143022-them-tab-inbox-a1b2","title":"...","project":"...","createdAt":"...","status":"pending"} -->
+
+# Nội dung đề bài
+```
+
+Mở tab **Inbox** trên dashboard, chọn đề bài, bấm **Copy đề bài** rồi dán cho
+IDE Agent. Không có tool nào khác ghi được ra ngoài thư mục này.
 
 Dashboard bind cứng loopback, token mỗi lần chạy
 (`runtime_data/dashboard_token`), chặn `Host`/`Origin` lạ. **Không** public port
@@ -232,15 +249,16 @@ Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy �
 │   └── test/              # packer + dashboard tests
 ├── skill/dialectic-review/SKILL.md
 ├── Start-MCP.bat  Stop-MCP.bat  Roots.bat  Dashboard.bat
-└── runtime_data/          # turns, ledger, log, pid, token (gitignore)
+└── runtime_data/          # inbox, turns, ledger, log, pid, token (gitignore)
 ```
 
 ---
 
 ## 7. Bảo mật
 
-- Server MCP **chỉ đọc**: 9 tool, đều `readOnlyHint`; không có `write_file`,
-  `delete`, `run_command`.
+- Server MCP có **9 tool đọc** (`readOnlyHint: true`) và **1 tool ghi duy nhất**
+  là `submit_task_spec` (`readOnlyHint: false`) chỉ ghi file `.md` vào
+  `runtime_data/inbox/`; không có tool sửa code, xoá hay chạy lệnh.
 - Chặn đường dẫn thoát khỏi root (`..`, absolute), chặn file nhạy cảm
   (`.env`, `.secret_key`, `.oauth_state*`, `id_rsa`, `credentials.json`…), so
   sánh **không phân biệt hoa/thường**.

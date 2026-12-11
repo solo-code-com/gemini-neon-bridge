@@ -32,6 +32,10 @@ const UA =
 const MCP_DIR = path.join(REPO_ROOT, 'mcp-server');
 const ROOTS_FILE = process.env.MCP_ROOTS_FILE || path.join(MCP_DIR, 'roots.json');
 const LOG_DIR = path.join(DATA_ROOT, 'logs');
+const INBOX_DIR = process.env.MCP_INBOX_DIR
+  ? path.resolve(process.env.MCP_INBOX_DIR)
+  : path.join(DATA_ROOT, 'inbox');
+const INBOX_ID_RE = /^[0-9]{8}-[0-9]{6}-[a-z0-9-]+-[0-9a-f]{4}$/;
 
 // ---------------------------------------------------------------- helpers
 function httpError(status, message) {
@@ -237,6 +241,75 @@ function readJson(file) {
   }
 }
 
+// --------------------------------------------------------------- task inbox
+const INBOX_META_RE = /^<!-- inbox-meta: (.*) -->\s*$/;
+
+function readInboxItems() {
+  let names = [];
+  try {
+    names = fs.readdirSync(INBOX_DIR).filter((n) => n.endsWith('.md'));
+  } catch (_) {
+    return [];
+  }
+
+  const items = [];
+  for (const name of names) {
+    const id = name.slice(0, -3);
+    if (!INBOX_ID_RE.test(id)) continue;
+    try {
+      const raw = fs.readFileSync(path.join(INBOX_DIR, name), 'utf8');
+      const nl = raw.indexOf('\n');
+      const first = nl === -1 ? raw : raw.slice(0, nl);
+      const match = INBOX_META_RE.exec(first);
+      if (!match) continue;
+      const meta = JSON.parse(match[1]);
+      const content = (nl === -1 ? '' : raw.slice(nl + 1)).replace(/^\r?\n/, '');
+      items.push({
+        id: meta.id || id,
+        title: meta.title || '(khong tieu de)',
+        project: meta.project || '',
+        createdAt: meta.createdAt || '',
+        status: meta.status === 'done' ? 'done' : 'pending',
+        chars: content.length,
+        content
+      });
+    } catch (_) {
+      // File hỏng: bỏ qua, không làm sập danh sách.
+    }
+  }
+
+  items.sort((a, b) =>
+    String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id)
+  );
+  return items;
+}
+
+function inboxSummary() {
+  const items = readInboxItems();
+  return {
+    pending: items.filter((i) => i.status === 'pending').length,
+    total: items.length
+  };
+}
+
+function updateInboxStatus(id, status) {
+  const file = path.join(INBOX_DIR, `${id}.md`);
+  if (!fs.existsSync(file)) return false;
+
+  const raw = fs.readFileSync(file, 'utf8');
+  const nl = raw.indexOf('\n');
+  const first = nl === -1 ? raw : raw.slice(0, nl);
+  const match = INBOX_META_RE.exec(first);
+  if (!match) throw httpError(400, 'file inbox khong hop le');
+
+  const meta = JSON.parse(match[1]);
+  meta.status = status;
+  const line = `<!-- inbox-meta: ${JSON.stringify(meta).replace(/-->/g, '--\\u003e')} -->`;
+  const rest = nl === -1 ? '\n' : raw.slice(nl);
+  writeFileAtomic(file, line + rest);
+  return true;
+}
+
 function authSummary() {
   const state = readJson(path.join(MCP_DIR, '.oauth_state.json'));
   if (!state || typeof state !== 'object') {
@@ -389,6 +462,7 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
           tunnel: { running: tunnelUp },
           auth: authSummary(),
           roots: rootsSummary(cfg.rootsFile),
+          inbox: inboxSummary(),
           logs: readLogs({ limit: 40 })
         });
         return;
@@ -401,6 +475,16 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
           level: url.searchParams.get('level') || '',
           event: url.searchParams.get('event') || ''
         }));
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/inbox') {
+        const status = url.searchParams.get('status') || 'all';
+        if (!['all', 'pending', 'done'].includes(status)) {
+          throw httpError(400, `status khong hop le: ${status}`);
+        }
+        const items = readInboxItems().filter((i) => status === 'all' || i.status === status);
+        json(200, { items });
         return;
       }
 
@@ -518,6 +602,30 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false } = {}) 
           json(200, { ok: true, ledgerPath: engine.ledgerPath, ledger: engine.loadLedger() });
           return;
         }
+
+        if (url.pathname === '/api/inbox/status') {
+          const id = String(payload.id || '').trim();
+          const status = String(payload.status || '');
+          if (!INBOX_ID_RE.test(id)) throw httpError(400, 'id khong hop le');
+          if (!['pending', 'done'].includes(status)) {
+            throw httpError(400, `status khong hop le: ${status}`);
+          }
+          if (!updateInboxStatus(id, status)) throw httpError(404, 'khong thay muc inbox');
+          log.info('inbox.status', { id, status });
+          json(200, { ok: true, id, status });
+          return;
+        }
+
+        if (url.pathname === '/api/inbox/delete') {
+          const id = String(payload.id || '').trim();
+          if (!INBOX_ID_RE.test(id)) throw httpError(400, 'id khong hop le');
+          const file = path.join(INBOX_DIR, `${id}.md`);
+          if (!fs.existsSync(file)) throw httpError(404, 'khong thay muc inbox');
+          fs.unlinkSync(file);
+          log.info('inbox.delete', { id });
+          json(200, { ok: true, id });
+          return;
+        }
       }
 
       json(404, { error: 'khong co endpoint' });
@@ -579,6 +687,9 @@ module.exports = {
   readLogs,
   readEnvLocal,
   rootsSummary,
+  INBOX_DIR,
+  readInboxItems,
+  inboxSummary,
   HOST,
   DEFAULT_PORT
 };

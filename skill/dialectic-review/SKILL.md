@@ -36,6 +36,7 @@ Lệnh này gom: `git status --short`, `git diff --stat`, `<PROJECT_STATE_LEDGER
 2. `Ctrl + V`.
 3. Kiểm tra chip `@LocalReadOnly` đã xuất hiện ở đầu prompt. Nếu chưa có connector: **Tuỳ chỉnh → Trình kết nối → + Tuỳ chỉnh**, dán URL MCP server (`Start-MCP.bat` in ra), để trống 2 ô OAuth; sau đó gõ `@` và chọn connector.
 4. Gửi và chờ trả lời. Có thể yêu cầu Gemini xuất kèm khối `<LEDGER_DELTA>` để cập nhật trạng thái dự án.
+5. Khi Gemini chốt xong đề bài, yêu cầu nó gọi `submit_task_spec` để lưu xuống máy (Gemini sẽ hỏi xác nhận vì tool này không read-only). Đề bài xuất hiện ở tab **Inbox** trên dashboard kèm badge số việc chờ; bấm **Copy đề bài** rồi dán cho IDE Agent.
 
 ### Bước 3 — Ghi lại phản hồi và thi công
 
