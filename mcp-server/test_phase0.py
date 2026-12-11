@@ -123,6 +123,67 @@ def test_oauth_state_khong_doc_duoc_qua_mcp(tmp_path, monkeypatch, name):
         _raw(m.read_file)("workspace", name)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [".ENV", ".Env.Local", ".OAUTH_STATE.JSON", "ID_RSA", "Credentials.JSON", "Secrets.Json"],
+)
+def test_blocklist_khong_phan_biet_hoa_thuong(name):
+    """Windows khong phan biet hoa/thuong: '.ENV' mo dung file '.env'."""
+    assert m._is_blocked_file(Path(name)) is True
+
+
+def test_block_oauth_state_theo_canonical_path(tmp_path, monkeypatch):
+    """MCP_OAUTH_STATE_FILE co the doi ten sang 'session.dat' trong root doc duoc."""
+    custom = tmp_path / "session.dat"
+    custom.write_text("{}", encoding="utf-8")
+    resolved = custom.resolve()
+    monkeypatch.setattr(m, "OAUTH_STATE_PATHS", {resolved, Path(str(resolved) + ".tmp")})
+
+    assert m._is_blocked_file(custom) is True
+    assert m._is_blocked_file(tmp_path / "khac.dat") is False
+
+
+def test_git_audit_chan_diff_chua_file_bi_cam(tmp_path, monkeypatch):
+    """read_file chan .env nhung git diff van in noi dung neu file da duoc track."""
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    env_file = tmp_path / ".env"
+    env_file.write_text("SECRET=1", encoding="utf-8")
+    subprocess.run(["git", "add", "-f", ".env"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"],
+        cwd=tmp_path,
+        check=True,
+    )
+    env_file.write_text("SECRET=2", encoding="utf-8")
+
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    with pytest.raises(Exception, match="bi chan"):
+        _raw(m.git_audit)(root="workspace", mode="diff", ref_spec="", path_filter="")
+    with pytest.raises(Exception, match="bi chan"):
+        _raw(m.git_audit)(root="workspace", mode="diff_stat", ref_spec="", path_filter="")
+
+
+def test_git_audit_van_chay_khi_khong_co_file_cam(tmp_path, monkeypatch):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    src = tmp_path / "app.py"
+    src.write_text("print(1)\n", encoding="utf-8")
+    subprocess.run(["git", "add", "app.py"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"],
+        cwd=tmp_path,
+        check=True,
+    )
+    src.write_text("print(2)\n", encoding="utf-8")
+
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    out = _raw(m.git_audit)(root="workspace", mode="diff", ref_spec="", path_filter="")
+    assert "print(2)" in out
+
+
 def test_tep_json_thuong_van_doc_duoc(tmp_path, monkeypatch):
     """Chot chan khong duoc qua tay: JSON khong nhay cam van doc binh thuong."""
     monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)

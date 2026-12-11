@@ -98,6 +98,18 @@ BLOCKED_NAMES = {
     "credentials.json",
 }
 BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx"}
+
+# Trang thai OAuth co the doi ten/vi tri qua MCP_OAUTH_STATE_FILE. Chan dung
+# canonical path cua file dang duoc cau hinh, khong chi dua vao ten file.
+_OAUTH_STATE_RAW = os.environ.get("MCP_OAUTH_STATE_FILE") or str(
+    Path(__file__).parent / ".oauth_state.json"
+)
+try:
+    _OAUTH_STATE_PATH = Path(_OAUTH_STATE_RAW).expanduser().resolve()
+except OSError:
+    _OAUTH_STATE_PATH = Path(_OAUTH_STATE_RAW).expanduser().absolute()
+OAUTH_STATE_PATHS = {_OAUTH_STATE_PATH, Path(str(_OAUTH_STATE_PATH) + ".tmp")}
+
 BINARY_SUFFIXES = {
     ".mft", ".bak", ".exe", ".dll", ".pdb", ".bin", ".png", ".jpg", ".jpeg",
     ".webp", ".gif", ".ico", ".woff", ".woff2", ".db", ".db-shm", ".db-wal",
@@ -141,11 +153,19 @@ READ_ONLY_ANNOTATIONS = {
 
 
 def _is_blocked_file(path: Path) -> bool:
-    # Trang thai OAuth (access/refresh token) co the doi ten qua
-    # MCP_OAUTH_STATE_FILE, nen chan theo tien to thay vi chi theo ten.
-    if path.name.startswith(".oauth_state"):
+    # So sanh khong phan biet hoa/thuong: tren Windows ".ENV" mo dung file ".env",
+    # nen blocklist theo ten phai casefold ca hai phia.
+    name = path.name.casefold()
+    if name.startswith(".oauth_state"):
         return True
-    return path.name in BLOCKED_NAMES or path.suffix.lower() in BLOCKED_SUFFIXES
+    if name in BLOCKED_NAMES or path.suffix.casefold() in BLOCKED_SUFFIXES:
+        return True
+    # MCP_OAUTH_STATE_FILE co the doi ten sang bat ky (vd "session.dat").
+    try:
+        resolved = path.resolve()
+    except OSError:
+        resolved = path.absolute()
+    return resolved in OAUTH_STATE_PATHS
 
 
 def _mask(value: str) -> str:
@@ -507,6 +527,21 @@ def _run_git(base: Path, args: list[str]) -> str:
     return proc.stdout
 
 
+def _assert_diff_has_no_blocked(base: Path, ref: str, path_filter: str) -> None:
+    """`git diff` in ca noi dung file, nen file bi chan phai bi loai truoc."""
+    args = ["diff", "--name-only"]
+    if ref:
+        args.append(ref)
+    if path_filter:
+        args.extend(["--", path_filter])
+    for line in _run_git(base, args).splitlines():
+        rel = line.strip()
+        if not rel:
+            continue
+        if _is_blocked_file(base / rel):
+            raise ValueError(f"git diff cham toi tep bi chan: {rel}")
+
+
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def git_audit(
     root: str = "projects",
@@ -543,6 +578,7 @@ def git_audit(
             raise ValueError("path_filter tro toi tep bi chan.")
 
     if clean_mode == "diff_stat":
+        _assert_diff_has_no_blocked(base, clean_ref, clean_path)
         args = ["diff", "--stat"]
         if clean_ref:
             args.append(clean_ref)
@@ -551,6 +587,7 @@ def git_audit(
         return _run_git(base, args)
 
     if clean_mode == "diff":
+        _assert_diff_has_no_blocked(base, clean_ref, clean_path)
         args = ["diff", "--unified=3"]
         if clean_ref:
             args.append(clean_ref)
