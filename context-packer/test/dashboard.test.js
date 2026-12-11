@@ -790,6 +790,7 @@ test('R.3 index.html có nút Browse và Inbox-to-Packer', () => {
   assert.match(html, /id="harnessBadge"/);
   assert.match(html, /params\.get\('tab'\)/);
   assert.match(html, /id="accountsTable"/);
+  assert.match(html, /Solo Code MCP Web Gemini/);
 });
 
 // ----------------------------------------------------- Solo-Code Harness
