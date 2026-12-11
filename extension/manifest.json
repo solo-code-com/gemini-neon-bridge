@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "Neon Web Bridge Agent",
   "description": "Zero-CDP Dual-Brain connector with 4-Layer Anti-Downgrade Guard and MCP @LocalReadOnly support for Gemini Web.",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAk0DNvWHJ8d5gxH3vz1Apkr+rcm43xid/dvQANs4cbIR769brMWykwkrH3r+s7gILiG/6Lac7DrQWGum/ehhYtGprN2jkCgRB9uZcBwqXsyM6pRmj/KUmBhIzonbUqedJtkrQ552PjoCil6uwpejnoAAoZZUnrAXcc+1h1qInu7lCnjYp4G5l7OrsUE2lVn5/3OimQe3XTW05kDYPK4Po5jjkQLnsGIk9gdIl//2MhDGYC1K4EVGulNfLfcSMBwSFJUCUcZNBARdgZJrnaHTxtH3R50KwAdkkLASLwEaAfRFVRyOPjsdlqbjtVre4X269L6v9v9IzwTNk5uXW564uywIDAQAB",
   "permissions": [
     "tabs"
   ],

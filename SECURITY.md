@@ -18,7 +18,11 @@ Dự án này nối **Gemini Web (Cloud)** với dữ liệu trên **máy cá nh
 
 4. **Kiểm toán Extension MV3 trước khi Load Unpacked:**
    - Extension yêu cầu quyền `https://gemini.google.com/*` và `http://127.0.0.1/*`, chỉ kích hoạt logic tự động khi URL có hash `#neon_job=<32hex>&neon_nonce=<64hex>&neon_port=...`. Kênh localhost chỉ chấp nhận request có đúng **nonce 256-bit** của job đó (so sánh thời gian hằng số), job id 128-bit, và `Origin` phải là `chrome-extension://*` — trang web thường không đọc được response. Toàn bộ mã nguồn trong `extension/` được giữ nguyên dạng rõ ràng, không obfuscate để người dùng tự kiểm tra trước khi nạp vào trình duyệt.
+   - `manifest.json` ghim `key` nên Extension ID luôn là `iokkhpbdmpoijbfbkhlnjcomciagfdfo`. ID cố định không thay thế nonce (mọi extension đều có thể gọi `127.0.0.1`), nhưng giúp phát hiện extension giả mạo đội lốt trong log và tránh đổi quyền khi reload.
 
 5. **Tài khoản, ToS & Giao diện Web:**
    - Công cụ sử dụng đúng giao diện web chính chủ của Gemini (Custom App + UI trình duyệt), không dùng API lậu. Tuy nhiên Google có thể thay đổi DOM selector bất kỳ lúc nào.
    - **Cảnh báo Điều khoản Dịch vụ (ToS):** Việc tự động hóa gửi request liên tục với tần suất cao hoặc lạm dụng xoay nhiều tài khoản nhằm cày/vượt hạn mức gói web có nguy cơ vi phạm ToS của Google và dẫn đến khóa tính năng hoặc đình chỉ tài khoản. Người dùng tự chịu trách nhiệm với tần suất sử dụng; khuyến nghị chỉ dùng cho các phiên review kiến trúc bình thường hoặc chuyển sang Gemini API chính thức nếu cần chạy automation dày đặc.
+
+6. **Nhật ký vận hành (JSONL):**
+   - `runtime_data/logs/bridge-*.jsonl` chứa URL chat, profile, thời lượng job, mã lỗi. Trường có tên chứa `token/secret/password/nonce/api_key/authorization/cookie` bị che thành `***` trước khi ghi, nhưng URL chat vẫn có thể nhạy cảm — đừng đính kèm log công khai khi báo lỗi. Giới hạn dung lượng bằng `NEON_LOG_LEVEL=warn` hoặc `NEON_LOG_FILE=0`.

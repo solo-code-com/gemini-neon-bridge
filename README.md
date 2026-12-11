@@ -138,12 +138,15 @@ Nếu bạn muốn tự động hóa nối Antigravity / IDE với Gemini Web (`
    node bridge/neon-bridge.js --install-extension 1
    ```
    Mở Chrome theo lệnh in ra $\rightarrow$ gõ `chrome://extensions` $\rightarrow$ bật **Developer mode** $\rightarrow$ **Load unpacked** $\rightarrow$ chọn thư mục `extension/` $\rightarrow$ đóng Chrome.
+   > `extension/manifest.json` có trường `key` nên **Extension ID cố định** là `iokkhpbdmpoijbfbkhlnjcomciagfdfo` trên mọi máy. Nhờ đó reload/cập nhật extension không làm mất quyền, và log có thể đối chiếu đúng extension. Muốn ID khác thì xoá `key` (ID sẽ đổi theo từng máy) hoặc thay bằng public key của bạn.
 3. **Kiểm tra trạng thái Pool:**
    ```powershell
    node bridge/neon-bridge.js --status
    ```
    Thấy `[EXT]` ở cột trạng thái là sẵn sàng.
 4. **Cài Skill cho IDE:** Copy thư mục `skill/neon/` vào thư mục skills cấu hình của IDE (sửa đường dẫn trỏ tới `bridge/neon-bridge.js` nếu cần).
+
+> **Nhật ký có cấu trúc:** mỗi lần chạy ghi JSONL vào `runtime_data/logs/bridge-YYYY-MM-DD.jsonl` (giữ 14 ngày). Sự kiện chính: `run.start`, `run.settled`, `ext.job.start`, `ext.job.settled`, `pool.cooldown`, `pool.suspect_downgrade`. Token/nonce/secret trong trường log bị che thành `***`. Điều khiển bằng `NEON_LOG_LEVEL=debug|info|warn|error|silent`, `NEON_LOG_CONSOLE=0`, `NEON_LOG_FILE=0`, `NEON_LOG_KEEP_DAYS=30`.
 
 ---
 
@@ -156,3 +159,9 @@ Nếu bạn muốn tự động hóa nối Antigravity / IDE với Gemini Web (`
    - Extension bám DOM của `gemini.google.com` nên có thể cần cập nhật selector khi Google thay đổi giao diện.
    - **Cảnh báo ToS:** Việc dùng công cụ tự động gửi request liên tục, dồn dập hoặc lạm dụng xoay vòng nhiều tài khoản để cày/vượt giới hạn gói web có thể vi phạm Điều khoản Dịch vụ (Terms of Service) của Google, dẫn đến hạn chế tính năng hoặc khóa tài khoản. Chỉ nên dùng cho luồng review/phản biện ở nhịp độ sử dụng thông thường; nếu cần automation tần suất cao hãy sử dụng Gemini API chính thức.
 5. **Không thay thế IDE Agent:** Gemini Web + MCP mạnh về đọc tổng thể, lên plan và phản biện chéo, nhưng chậm hơn IDE khi cần sửa liên hoàn nhiều file và chạy compiler/test tức thì.
+
+---
+
+## Giấy Phép
+
+Phát hành theo [MIT License](LICENSE). Nếu bạn cần giấy phép khác (ví dụ Apache-2.0 có điều khoản patent), hãy thay file `LICENSE` và trường `license` trong `bridge/package.json`.
