@@ -5,6 +5,11 @@ const { BRIDGE_ROOT, DATA_ROOT } = require('./paths');
 
 const POOL_STATE_FILE = path.join(BRIDGE_ROOT, 'config', 'pool_state.json');
 
+// Nguong "nghi ngo ha cap" truoc khi phat cooldown ngan. Day la HEURISTIC, khong phai
+// bang chung het quota — nen hinh phat phai nhe va khong duoc dung 5 gio nhu quota that.
+const SUSPECT_LIMIT = 3;
+const SUSPECT_COOLDOWN_MINUTES = 15;
+
 function loadPlaywright() {
   const candidates = [
     path.join(BRIDGE_ROOT, 'node_modules', 'playwright-core'),
@@ -123,8 +128,30 @@ class AccountPoolManager {
     prof.cooldownUntil = null;
     prof.lastUsedAt = new Date().toISOString();
     prof.totalRequests = (prof.totalRequests || 0) + 1;
+    prof.suspectDowngrades = 0; // thanh cong that -> xoa moi nghi ngo truoc do
     if (accountLabel) prof.account = accountLabel;
     this.state.activeProfileIndex = index;
+    this.saveState();
+  }
+
+  /**
+   * Ghi nhan 1 lan "nghi ngo ha cap ngam" (E_BRIDGE_203). KHONG phai het quota.
+   * Chi cooldown ngan khi tai pham lien tiep, de tranh mot heuristic sai
+   * khoa ca pool 5 gio.
+   */
+  markSuspectDowngrade(index) {
+    const prof = this.getProfile(index);
+    if (!prof) return;
+    prof.suspectDowngrades = (prof.suspectDowngrades || 0) + 1;
+    prof.lastSuspectAt = new Date().toISOString();
+    if (prof.suspectDowngrades >= SUSPECT_LIMIT) {
+      prof.status = 'COOLDOWN';
+      prof.cooldownUntil = new Date(Date.now() + SUSPECT_COOLDOWN_MINUTES * 60 * 1000).toISOString();
+      prof.suspectDowngrades = 0;
+      console.log(`[AccountPoolManager] Profile ${index} -> COOLDOWN ${SUSPECT_COOLDOWN_MINUTES}m (nghi ngo ha cap x${SUSPECT_LIMIT})`);
+    } else {
+      console.warn(`[AccountPoolManager] Profile ${index}: nghi ngo ha cap ${prof.suspectDowngrades}/${SUSPECT_LIMIT} (khong cooldown)`);
+    }
     this.saveState();
   }
 
@@ -175,18 +202,32 @@ class AccountPoolManager {
 
   cleanZombieLocks(profileDir) {
     const lockFile = path.join(profileDir, '.bridge_pid.lock');
+
+    // 1. Neu mot bridge khac dang song va so huu profile -> khong duoc dung vao.
+    let ownerAlive = false;
     if (fs.existsSync(lockFile)) {
       try {
         const data = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
-        let isAlive = false;
         try {
           process.kill(data.pid, 0);
-          isAlive = true;
+          ownerAlive = true;
         } catch (_) {}
-        if (!isAlive) fs.unlinkSync(lockFile);
-      } catch (_) {
-        try { fs.unlinkSync(lockFile); } catch (__) {}
-      }
+      } catch (_) {}
+    }
+    if (ownerAlive) return;
+
+    // 2. Neu Chrome dang mo profile nay -> khong duoc xoa Singleton* (se lam hong profile).
+    let chromeRunning = false;
+    try {
+      chromeRunning = require('./ExtensionTransport').isProfileChromeRunning(profileDir);
+    } catch (_) {
+      chromeRunning = false;
+    }
+    if (chromeRunning) return;
+
+    // 3. Chi khi chac chan khong con ai dung moi don dep lock mo coi.
+    if (fs.existsSync(lockFile)) {
+      try { fs.unlinkSync(lockFile); } catch (_) {}
     }
     for (const l of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
       const p = path.join(profileDir, l);

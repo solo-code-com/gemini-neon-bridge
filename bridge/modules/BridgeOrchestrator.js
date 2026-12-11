@@ -401,10 +401,20 @@ class BridgeOrchestrator {
         }
 
         const sendBtn = page.locator('button[aria-label*="Gửi tin nhắn"], button[aria-label*="Gửi"], button[aria-label*="Send message"], button[aria-label*="Send"], button.send-button, [data-test-id="send-button"]').first();
-        try {
-          await sendBtn.waitFor({ state: 'visible', timeout: 4000 });
-          await sendBtn.click();
-        } catch (_) {
+        // Cho nut Send render (toi da 15s) thay vi click mu mot lan roi that bai im lang.
+        let sent = false;
+        const sendDeadline = Date.now() + 15000;
+        while (Date.now() < sendDeadline) {
+          try {
+            if (await sendBtn.count() > 0 && await sendBtn.isVisible()) {
+              await sendBtn.click({ timeout: 2000 });
+              sent = true;
+              break;
+            }
+          } catch (_) {}
+          await page.waitForTimeout(300);
+        }
+        if (!sent) {
           await editor.focus();
           await page.keyboard.press('Enter');
         }
@@ -556,8 +566,16 @@ class BridgeOrchestrator {
         if (context) try { await context.close(); } catch (_) {}
         if (activeProfile) this.poolManager.releasePidLock(activeProfile.profileDir);
 
-        const isQuotaErr = err.code === 'E_BRIDGE_201' || err.code === 'E_BRIDGE_202' || err.code === 'E_BRIDGE_203' || err.message.includes('quota');
-        if (isQuotaErr && activeProfile) this.poolManager.markCooldown(activeProfile.index, 305);
+        // Quota that (201/202) -> cooldown 5h. Nghi ngo ha cap (203) -> chi ghi nhan,
+        // KHONG duoc phep khoa account 5 gio vi day la heuristic.
+        const errCode = err.code || '';
+        const isHardQuota = errCode === 'E_BRIDGE_201' || errCode === 'E_BRIDGE_202' ||
+          (errCode !== 'E_BRIDGE_203' && /quota/i.test(err.message || ''));
+        if (activeProfile && isHardQuota) {
+          this.poolManager.markCooldown(activeProfile.index, 305);
+        } else if (activeProfile && errCode === 'E_BRIDGE_203') {
+          this.poolManager.markSuspectDowngrade(activeProfile.index);
+        }
 
         if (opts.autoRotate && attempt < maxAttempts) {
           const hasPriorTurns = this.handoffSerializer.loadTurns().length > 1;
