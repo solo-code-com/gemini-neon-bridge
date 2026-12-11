@@ -1,30 +1,74 @@
-# Local Read-Only MCP + Manual Context Packer
+# gemini-neon-bridge — fork `solo-code-com`
 
-Hai phần độc lập, đều chạy trên máy bạn:
+Fork của [furinamikuvn/gemini-neon-bridge](https://github.com/furinamikuvn/gemini-neon-bridge),
+được duy trì tại **https://github.com/solo-code-com/gemini-neon-bridge**.
 
-1. **`mcp-server/`** — MCP server **chỉ đọc** để Gemini Web đọc mã nguồn thật qua connector, xác thực OAuth 2.1 + PKCE, public qua Cloudflare Tunnel.
-2. **`context-packer/`** — đóng gói ngữ cảnh thành prompt sẵn sàng dán vào Gemini Web. Người dùng tự copy/paste (human-in-the-loop), **không có automation trình duyệt, không xoay tài khoản**.
+Từ phiên bản **2.0.0**, fork này **không còn điều khiển Gemini Web tự động**.
+Nó gồm hai công cụ độc lập, đều chạy trên máy bạn:
 
-> Triết lý: **không tự động gửi request tới Gemini**. Mọi lượt gửi/nhận do người dùng thực hiện bằng tay, đúng Điều khoản Dịch vụ của Google. Server MCP không có tool ghi/xoá/chạy lệnh.
+1. **`mcp-server/`** — MCP server **chỉ đọc** để Gemini Web đọc mã nguồn thật qua
+   connector, xác thực OAuth 2.1 + PKCE, public qua Cloudflare Tunnel.
+2. **`context-packer/`** — đóng gói ngữ cảnh thành prompt sẵn sàng dán vào Gemini
+   Web, kèm dashboard local để làm toàn bộ luồng mà không cần terminal.
+
+> Triết lý: **không tự gửi request tới Gemini, không xoay vòng tài khoản**. Mọi
+> lượt gửi/nhận do người dùng thực hiện bằng tay, đúng Điều khoản Dịch vụ của
+> Google. Server MCP không có tool ghi/xoá/chạy lệnh.
 
 ---
 
-## 1. Yêu cầu
+## Fork này khác gì bản gốc
+
+| Khía cạnh | Bản gốc (`furinamikuvn`, 1.x) | Fork này (2.0.0) |
+|---|---|---|
+| Gửi prompt tới Gemini | Tự động qua trình duyệt + extension | Người dùng copy/paste (human-in-the-loop) |
+| Tài khoản | Pool nhiều tài khoản, cooldown, tự chuyển | Một tài khoản, không xoay vòng |
+| Phụ thuộc Node | Có thư viện điều khiển trình duyệt | **0 dependency** |
+| Đóng gói ngữ cảnh | Bridge tự chèn | CLI `pack-prompt.js` + tab trên dashboard |
+| Giao diện | Không có | Dashboard local `127.0.0.1:8099`, 2 tab |
+| Xác thực MCP | URL bí mật | OAuth 2.1 + PKCE + DCR (mặc định) |
+| Thư mục được đọc | Cố định trong code | `ALLOWED_DIRS` + `roots.json` nạp lại nóng |
+| Skill | `neon` | `dialectic-review` (3 bước thủ công) |
+| Script vận hành | `--login`, `--install-extension` | `Start-MCP.bat`, `Stop-MCP.bat`, `Roots.bat`, `Dashboard.bat` |
+
+**Chưa merge từ upstream** (tính đến lúc tách nhánh): commit nâng hạn mức đọc
+lên 350 KB/500 KB/2500 dòng và commit bổ sung README cho skill cũ. Fork đang giữ
+hạn mức 100 KB/lần đọc, 160 KB/lần batch, 1000 dòng/lần slice.
+
+---
+
+## 1. Kiến trúc
+
+Ba tiến trình độc lập, không tranh port:
+
+| Thành phần | Port | Vai trò | Khởi động bằng |
+|---|---|---|---|
+| MCP server (Python/FastMCP) | `8091` | 9 tool chỉ đọc cho Gemini Web | `Start-MCP.bat` |
+| cloudflared | — | Public `https://<host>/mcp` | `Start-MCP.bat` |
+| Dashboard (Node) | `8099` | GUI quản trị + Context Packer | `Dashboard.bat` |
+
+Luồng: Gemini Web → connector OAuth → MCP server → đọc file trong
+`ALLOWED_DIRS`/`roots.json`. Packer chỉ tạo văn bản; người dùng dán vào chat.
+
+---
+
+## 2. Yêu cầu
 
 | Thành phần | Phiên bản |
 |---|---|
 | Python | 3.11+ |
-| Node.js | 20+ (chỉ cần cho `context-packer/` và dashboard) |
-| Cloudflare Tunnel | `cloudflared` (nếu muốn Gemini Web gọi được từ Internet) |
+| Node.js | 20+ (chỉ cho `context-packer/` và dashboard) |
+| Cloudflare Tunnel | `cloudflared` (nếu muốn Gemini Web gọi từ Internet) |
 | Tài khoản | Google AI Pro/Ultra có tính năng Connector |
 
 ---
 
-## 2. Chạy MCP server
+## 3. Bắt đầu nhanh
 
 ### Bước 1 — Cấu hình thư mục được đọc
 
-Mở `mcp-server/readonly_mcp.py`, sửa `ALLOWED_DIRS` trỏ vào thư mục dự án cụ thể (đừng trỏ `C:\` hay `D:\`):
+Mở `mcp-server/readonly_mcp.py`, sửa `ALLOWED_DIRS` trỏ vào thư mục dự án cụ
+thể (đừng trỏ `C:\` hay `D:\`):
 
 ```python
 ALLOWED_DIRS: dict[str, Path] = {
@@ -41,31 +85,55 @@ python -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
 ```
 
-### Bước 3 — Chạy và public
+### Bước 3 — Khai báo host và tunnel
 
-```powershell
-# Terminal 1: server (mặc định 127.0.0.1:8091)
-cd mcp-server
-$env:MCP_PUBLIC_HOST = "https://mcp.your-domain.example"
-.\.venv\Scripts\python.exe readonly_mcp.py
+Tạo `mcp-server/.env.local` (đã gitignore):
 
-# Terminal 2: tunnel
-cloudflared tunnel run <ten-tunnel>
+```ini
+MCP_PUBLIC_HOST=https://mcp.<domain-cua-ban>
+MCP_PORT=8091
+CF_TUNNEL_TOKEN=<token-neu-chay-tunnel-bang-token>
 ```
 
-Hoặc dùng `start_mcp.bat` (đọc `mcp-server/.env.local`) và `Start-MCP.bat` ở gốc repo.
+Tunnel có hai cách:
 
-**Chế độ xác thực**
+- **Tạo trên dashboard Cloudflare (khuyến nghị khi `cloudflared login` lỗi
+  `Failed to fetch resource`):** Zero Trust → Networks → Tunnels → tạo tunnel →
+  copy token → thêm CNAME `mcp` trỏ `<TUNNEL_ID>.cfargotunnel.com` (Proxied, không
+  dùng bản ghi `A`). Khai báo ingress ở máy trong
+  `%USERPROFILE%\.cloudflared\neon-mcp.yml`:
 
-| `MCP_AUTH_MODE` | Ý nghĩa |
-|---|---|
-| `oauth` / `both` (mặc định khi có `MCP_PUBLIC_HOST`) | OAuth 2.1 + PKCE; URL `/mcp` công khai được, thiếu Bearer token → 401 |
-| `path` | Hành vi cũ: URL bí mật `/mcp-<token>` (không khuyến nghị) |
+  ```yaml
+  tunnel: <TUNNEL_ID>
+  credentials-file: C:\Users\<USER>\.cloudflared\<TUNNEL_ID>.json
+  ingress:
+    - hostname: mcp.<domain>
+      service: http://127.0.0.1:8091
+    - service: http_status:404
+  ```
 
-### Bước 4 — Gắn vào Gemini Web
+  `<TUNNEL_ID>.json` gồm `AccountTag`, `TunnelSecret`, `TunnelID` lấy từ token
+  (`TunnelSecret` giữ nguyên chuỗi `s` trong token).
+
+- **Tạo bằng CLI:** `cloudflared tunnel login`, `tunnel create`,
+  `tunnel route dns`, rồi `cloudflared tunnel run <tên>`.
+
+### Bước 4 — Chạy
+
+```powershell
+Start-MCP.bat
+```
+
+Script đọc `.env.local`, mở server + tunnel (thu nhỏ), ghi PID vào
+`runtime_data/`, rồi chờ metadata trả `200` trước khi in URL. Khi
+`MCP_AUTH_MODE=path`, script bỏ qua bước kiểm tra OAuth và in hướng dẫn lấy URL
+trong cửa sổ server.
+
+### Bước 5 — Gắn vào Gemini Web
 
 1. `gemini.google.com` → **Tuỳ chỉnh → Trình kết nối → + Tuỳ chỉnh**.
-2. Dán `https://<host>/mcp`, **để trống 2 ô OAuth** (Gemini tự đăng ký client qua DCR rồi chạy PKCE).
+2. Dán `https://<host>/mcp`, **để trống 2 ô OAuth** (Gemini tự đăng ký client qua
+   DCR rồi chạy PKCE).
 3. Trong chat: `@LocalReadOnly liệt kê các root và đọc README.md`.
 
 Kiểm chứng:
@@ -75,9 +143,13 @@ curl https://<host>/.well-known/oauth-authorization-server   # 200 + JSON endpoi
 curl -X POST https://<host>/mcp                              # 401 (đúng)
 ```
 
-> Tên `@mention` là **tên connector bạn đặt** trong Gemini. Server đặt `serverInfo.name = Solo-Code-MCP` (đổi bằng `MCP_SERVER_NAME`), nhưng chip trong chat theo tên connector.
+> Tên `@mention` là **tên connector bạn đặt** trong Gemini. Server đặt
+> `serverInfo.name = Solo-Code-MCP` (đổi bằng `MCP_SERVER_NAME`), nhưng chip
+> trong chat theo tên connector.
 
-### Thêm thư mục được đọc (không cần restart)
+---
+
+## 4. Thêm thư mục được đọc (không cần restart)
 
 ```powershell
 mcp-server\.venv\Scripts\python.exe mcp-server\manage_roots.py add docs "D:\Tailieu"
@@ -85,14 +157,18 @@ mcp-server\.venv\Scripts\python.exe mcp-server\manage_roots.py list
 mcp-server\.venv\Scripts\python.exe mcp-server\manage_roots.py remove docs
 ```
 
-Hoặc click `Roots.bat` (có hộp thoại chọn thư mục). Server tự nạp lại `mcp-server/roots.json` khi file đổi. Điều kiện: đường dẫn tuyệt đối, thư mục tồn tại, không phải gốc ổ đĩa, alias `[a-z][a-z0-9_-]*`.
+Hoặc click `Roots.bat` (có hộp thoại chọn thư mục). Server tự nạp lại
+`mcp-server/roots.json` khi file đổi. Điều kiện: đường dẫn tuyệt đối, thư mục
+tồn tại, không phải gốc ổ đĩa, alias `[a-z][a-z0-9_-]*`.
 
 ---
 
-## 3. Context packer (thủ công)
+## 5. Context packer
+
+### CLI
 
 ```powershell
-# 1. Đóng gói ngữ cảnh + copy clipboard
+# 1. Đóng gói + copy clipboard
 node context-packer/pack-prompt.js pack `
   --mode dialectic --cwd "F:\Project\MyApp" `
   --task "Rà soát tầng auth, chỉ ra lỗ hổng kèm file:line" --clip
@@ -107,31 +183,35 @@ node context-packer/pack-prompt.js ledger --show --cwd "F:\Project\MyApp"
 node context-packer/pack-prompt.js ledger --reset --cwd "F:\Project\MyApp"
 ```
 
-Prompt sinh ra bắt đầu bằng `@LocalReadOnly ` và gồm: `git status --short`, `git diff --stat`, `<PROJECT_STATE_LEDGER>`, 2 lượt trao đổi gần nhất, đề bài hiện tại.
+Prompt sinh ra bắt đầu bằng `@LocalReadOnly ` và gồm: `git status --short`,
+`git diff --stat`, `<PROJECT_STATE_LEDGER>`, 2 lượt trao đổi gần nhất, đề bài.
 
-- `--mode` chỉ nhận `plan` hoặc `dialectic`; giá trị khác **báo lỗi** (không âm thầm đổi thành plan).
+- `--mode` chỉ nhận `plan` hoặc `dialectic`; giá trị khác **báo lỗi**.
 - `--out` từ chối ghi đè file đã có, trừ khi thêm `--force`.
 - `--clip` lỗi (Group Policy, thiếu `xclip`) chỉ cảnh báo; file vẫn được tạo.
-- Thư mục dữ liệu mặc định là `runtime_data/`, đổi bằng `NEON_BRIDGE_HOME`.
+- `<LEDGER_DELTA>` nằm trong code block Markdown bị bỏ qua (không ghi vào ledger).
+- Thư mục dữ liệu mặc định `runtime_data/`, đổi bằng `NEON_BRIDGE_HOME`.
+
+### Dashboard
+
+Click **Dashboard.bat** (hoặc `cd context-packer && npm run start:dashboard`) →
+`http://127.0.0.1:8099`. Hai tab:
+
+- **Quản trị MCP:** trạng thái server/tunnel/metadata/connector, Start–Stop,
+  quản lý thư mục đọc, xem log JSONL.
+- **Context Packer:** chọn `cwd`, đóng gói + copy prompt, lưu phản hồi (web/ide)
+  kèm cập nhật ledger, xem/reset ledger và 6 lượt gần nhất.
+
+Dashboard bind cứng loopback, token mỗi lần chạy
+(`runtime_data/dashboard_token`), chặn `Host`/`Origin` lạ. **Không** public port
+này. Nút Stop chỉ dừng tiến trình của repo (theo PID hoặc command line khớp),
+không kill mọi `cloudflared`/`python` trên máy.
 
 Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy đủ.
 
 ---
 
-## 4. Dashboard (chỉ local)
-
-Click **Dashboard.bat** (hoặc `cd context-packer && npm run start:dashboard`) → `http://127.0.0.1:8099`. Dashboard có 2 tab:
-
-- **Quản trị MCP:** trạng thái server/tunnel/metadata/connector, Start–Stop, quản lý thư mục đọc, xem log JSONL.
-- **Context Packer:** chọn thư mục dự án (`cwd`), đóng gói prompt và copy vào clipboard, lưu phản hồi (web/ide) kèm cập nhật `<LEDGER_DELTA>`, xem/reset ledger và 6 lượt gần nhất — không cần mở terminal.
-
-Bind cứng loopback, token mỗi lần chạy (`runtime_data/dashboard_token`), chặn `Host`/`Origin` lạ. **Không** public port này.
-
-Nút Stop chỉ dừng tiến trình **của repo này** (theo PID ghi lúc Start, hoặc command line khớp đường dẫn repo), không kill mọi `cloudflared`/`python` trên máy.
-
----
-
-## 5. Cấu trúc
+## 6. Cấu trúc
 
 ```
 .
@@ -148,42 +228,91 @@ Nút Stop chỉ dừng tiến trình **của repo này** (theo PID ghi lúc Star
 │   ├── modules/config.js  # MENTION + slug dùng chung
 │   ├── modules/PromptPacker.js
 │   ├── modules/LivingLedgerEngine.js
-│   ├── dashboard/         # web UI local
+│   ├── dashboard/         # web UI local (2 tab)
 │   └── test/              # packer + dashboard tests
 ├── skill/dialectic-review/SKILL.md
 ├── Start-MCP.bat  Stop-MCP.bat  Roots.bat  Dashboard.bat
-└── runtime_data/          # turns, ledger, log, dashboard_token (gitignore)
+└── runtime_data/          # turns, ledger, log, pid, token (gitignore)
 ```
 
 ---
 
-## 6. Bảo mật
+## 7. Bảo mật
 
-- Server MCP **chỉ đọc**: 9 tool, đều `readOnlyHint`; không có `write_file`, `delete`, `run_command`.
-- Đường dẫn bị chặn thoát khỏi root (`..`, absolute), chặn file nhạy cảm (`.env`, `.secret_key`, `.oauth_state*`, `id_rsa`, `credentials.json`…). So sánh tên **không phân biệt hoa/thường** (Windows coi `.ENV` là `.env`), chặn canonical path của OAuth state khi đổi tên qua `MCP_OAUTH_STATE_FILE`, và `git_audit` từ chối `diff` nếu thay đổi chạm file bị chặn.
-- OAuth state lưu `mcp-server/.oauth_state.json` (quyền 600, gitignore).
-- Dashboard chỉ nghe `127.0.0.1`, không đưa ra Internet.
+- Server MCP **chỉ đọc**: 9 tool, đều `readOnlyHint`; không có `write_file`,
+  `delete`, `run_command`.
+- Chặn đường dẫn thoát khỏi root (`..`, absolute), chặn file nhạy cảm
+  (`.env`, `.secret_key`, `.oauth_state*`, `id_rsa`, `credentials.json`…), so
+  sánh **không phân biệt hoa/thường**.
+- Chặn canonical path của OAuth state kể cả khi đổi tên qua
+  `MCP_OAUTH_STATE_FILE`.
+- `git_audit` kiểm tra `git diff --name-only -z` trước khi xuất diff, từ chối
+  nếu chạm file bị chặn hoặc dùng magic pathspec (`:...`).
+- `find_files` kiểm tra lại blocklist sau khi resolve symlink.
+- Dashboard chỉ nghe `127.0.0.1`, token theo phiên, chặn `Host`/`Origin` lạ.
+- Prompt packer escape XML cho task, git output và toàn bộ ledger.
 
 Chi tiết: [SECURITY.md](SECURITY.md).
 
 ---
 
-## 7. Giới hạn
+## 8. Vận hành
 
-- Gemini Web chỉ đọc được khi tunnel + server đang chạy.
-- Connector và tính năng `@mention` phụ thuộc gói Google AI và khu vực.
-- ToS: bạn tự chịu trách nhiệm về tần suất sử dụng; công cụ này không tự động gửi request.
-- Chưa kiểm chứng trên macOS/Linux bằng máy thật; script `.bat` chỉ dành cho Windows.
+| Việc | Lệnh / file |
+|---|---|
+| Bật MCP + tunnel | `Start-MCP.bat` (PID: `runtime_data/mcp.pid`, `tunnel.pid`) |
+| Tắt MCP + tunnel | `Stop-MCP.bat` (chỉ tiến trình của repo) |
+| Thêm/xoá thư mục | `Roots.bat` hoặc `manage_roots.py` |
+| Dashboard | `Dashboard.bat` |
+| Log | `runtime_data/logs/packer-*.jsonl` (dashboard đọc cả `bridge-*.jsonl` cũ) |
+
+Biến môi trường chính:
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `MCP_PUBLIC_HOST` | placeholder | Domain public của MCP server |
+| `MCP_AUTH_MODE` | `both` khi có host | `oauth` / `both` / `path` (không khuyến nghị) |
+| `MCP_PORT` | `8091` | Port server nội bộ |
+| `MCP_SERVER_NAME` | `Solo-Code-MCP` | `serverInfo.name` |
+| `MCP_ROOTS_FILE` | `mcp-server/roots.json` | Danh sách thư mục thêm |
+| `MCP_MENTION` | `@LocalReadOnly` | Mention trong prompt packer/ledger |
+| `NEON_BRIDGE_HOME` | `<repo>/runtime_data` | Nơi lưu turns/ledger/log |
+| `NEON_LOG_LEVEL` | `info` | `debug|info|warn|error|silent` |
+
+Kiểm chứng:
+
+```powershell
+.\.mcp-server\.venv\Scripts\python.exe -m pytest mcp-server\test_phase0.py mcp-server\test_roots.py mcp-server\test_oauth.py -q
+cd context-packer; npm run check; npm test
+```
+
+Kỳ vọng: 62 passed + 1 skipped (test symlink cần quyền tạo symlink), 52 test
+Node pass.
 
 ---
 
-## 8. Lịch sử & nâng cấp
+## 9. Giới hạn
 
-- [CHANGELOG.md](CHANGELOG.md) — thay đổi theo từng phiên bản.
+- Gemini Web chỉ đọc được khi tunnel + server đang chạy.
+- Connector và `@mention` phụ thuộc gói Google AI và khu vực.
+- ToS: bạn tự chịu trách nhiệm về tần suất sử dụng; công cụ không tự gửi request.
+- Chưa kiểm chứng trên macOS/Linux bằng máy thật; script `.bat` chỉ cho Windows.
+- Dashboard chưa có integration test chạy cùng MCP server thật.
+
+---
+
+## 10. Lịch sử & nâng cấp
+
+- [CHANGELOG.md](CHANGELOG.md) — thay đổi theo phiên bản (2.0.0 là mốc tách nhánh).
 - [MIGRATION.md](MIGRATION.md) — nâng cấp từ 1.x lên 2.0.0.
 
 ---
 
-## 9. Giấy phép
+## 11. Giấy phép & ghi công
 
-[MIT](LICENSE). Nếu bạn cần giấy phép khác, thay `LICENSE` và trường `license` trong `context-packer/package.json`.
+[MIT](LICENSE). Nếu cần giấy phép khác, thay `LICENSE` và trường `license`
+trong `context-packer/package.json`.
+
+Dự án gốc: [furinamikuvn/gemini-neon-bridge](https://github.com/furinamikuvn/gemini-neon-bridge).
+Fork này giữ phần lõi MCP read-only, thay toàn bộ lớp điều khiển trình duyệt
+bằng quy trình thủ công có kiểm chứng.
