@@ -4,6 +4,8 @@ import re
 import secrets
 import subprocess
 from pathlib import Path
+from typing import Optional
+
 from fastmcp import FastMCP
 
 # === CHỈNH SỬA DANH SÁCH THƯ MỤC ĐƯỢC PHÉP ĐỌC TẠI ĐÂY ===
@@ -15,6 +17,37 @@ ALLOWED_DIRS: dict[str, Path] = {
 
 # Đường dẫn gốc thư mục trên domain Cloudflare Tunnel của bạn (chỉ dùng để hiển thị log hướng dẫn)
 PUBLIC_MCP_HOST = os.environ.get("MCP_PUBLIC_HOST", "https://mcp.your-domain.example")
+
+# === CƠ CHẾ XÁC THỰC ===
+#   path  = chỉ dùng URL bí mật (hành vi cũ, không còn khuyến nghị)
+#   oauth = chỉ dùng OAuth 2.1 + PKCE (khuyến nghị)
+#   both  = OAuth 2.1 (mặc định khi MCP_PUBLIC_HOST đã cấu hình thật)
+# OAuth biến URL /mcp thành công khai được: request không có Bearer token hợp lệ -> 401.
+MCP_AUTH_MODE = os.environ.get("MCP_AUTH_MODE", "").strip().lower()
+
+
+def _is_placeholder_host(host: str) -> bool:
+    return (not host) or "your-domain.example" in host or not host.startswith("https://")
+
+
+def _build_auth(mode_hint: str):
+    mode = mode_hint if mode_hint in ("oauth", "path", "both") else ""
+    if not mode:
+        mode = "both" if not _is_placeholder_host(PUBLIC_MCP_HOST) else "path"
+    if mode == "path":
+        return None, mode
+    try:
+        # Import muon: khong bat buoc phai co fastmcp/auth de chay che do 'path'.
+        from oauth_provider import build_provider
+
+        return build_provider(), mode
+    except RuntimeError as exc:
+        print(f"[auth] {exc}")
+        print("[auth] Tạm chạy chế độ 'path' (URL bí mật). Đặt MCP_PUBLIC_HOST=https://... để bật OAuth 2.1.")
+        return None, "path"
+
+
+# AUTH_PROVIDER/AUTH_MODE/MCP_PATH duoc khoi tao sau khi co SECRET_TOKEN (ben duoi).
 
 BLOCKED_NAMES = {
     ".env",
@@ -52,11 +85,27 @@ else:
     SECRET_TOKEN = secrets.token_hex(24)
     KEY_FILE.write_text(SECRET_TOKEN, encoding="utf-8")
 
-mcp = FastMCP(name="LocalReadOnly")
+AUTH_PROVIDER, AUTH_MODE = _build_auth(MCP_AUTH_MODE)
+MCP_PATH = "/mcp" if AUTH_PROVIDER else f"/mcp-{SECRET_TOKEN}"
+
+mcp = FastMCP(name="LocalReadOnly", auth=AUTH_PROVIDER)
+
+# Khai báo mọi tool là read-only để Gemini hiện badge "Read-only" và giảm ma sát xin quyền.
+READ_ONLY_ANNOTATIONS = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
 
 
 def _is_blocked_file(path: Path) -> bool:
     return path.name in BLOCKED_NAMES or path.suffix.lower() in BLOCKED_SUFFIXES
+
+
+def _mask(value: str) -> str:
+    """Che secret khi in ra console: chỉ giữ 4 ký tự đầu/cuối."""
+    return f"{value[:4]}...{value[-4:]}" if len(value) > 12 else "****"
 
 
 def _is_likely_binary(path: Path) -> bool:
@@ -100,7 +149,7 @@ def _safe_path(root: str, rel_path: str) -> Path:
     return target
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def list_roots() -> dict[str, str]:
     """Liet ke danh sach cac thu muc goc (alias) duoc phep doc tren may."""
     return {
@@ -109,7 +158,7 @@ def list_roots() -> dict[str, str]:
     }
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def list_dir(root: str = "projects", rel_path: str = ".") -> list[str]:
     """Liet ke tep va thu muc con trong mot thu muc goc (root) duoc cap quyen."""
     target = _safe_path(root, rel_path)
@@ -122,7 +171,7 @@ def list_dir(root: str = "projects", rel_path: str = ".") -> list[str]:
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def read_file(root: str, rel_path: str) -> str:
     """Doc noi dung tep van ban trong thu muc goc (chi doc, toi da 100 KB)."""
     target = _safe_path(root, rel_path)
@@ -133,7 +182,7 @@ def read_file(root: str, rel_path: str) -> str:
     return _read_text_capped(target)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def find_files(root: str = "projects", pattern: str = "*", max_depth: int = 5) -> list[str]:
     """Tim kiem tep theo mau glob (vi du: '*.py', '*.rs', '*.ts') trong thu muc goc voi gioi han do sau."""
     base = _get_root(root)
@@ -191,18 +240,21 @@ def _read_numbered_slice(
 
     header = f"[File: {rel_path} | Lines {s}-{e} of {total} | {size_bytes} bytes]"
     numbered: list[str] = [header]
-    total_chars = len(header)
+    # Đếm theo BYTE UTF-8, không phải ký tự: file tiếng Việt/emoji sẽ vượt ngân sách
+    # thật nếu đếm len(chars) (mỗi ký tự có dấu = 2-3 byte).
+    total_bytes = len(header.encode("utf-8"))
     for idx in range(s, e + 1):
         entry = f"{idx}: {lines[idx - 1]}"
-        if total_chars + len(entry) + 1 > byte_budget:
+        entry_bytes = len(entry.encode("utf-8")) + 1  # +1 cho '\n'
+        if total_bytes + entry_bytes > byte_budget:
             numbered.append(f"[...Dung som do vuot gioi han {byte_budget // 1000} KB]")
             break
         numbered.append(entry)
-        total_chars += len(entry) + 1
+        total_bytes += entry_bytes
     return "\n".join(numbered)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def read_file_lines(root: str, rel_path: str, start_line: int = 1, end_line: int = DEFAULT_SLICE_LINES) -> str:
     """Doc theo khoang dong (1-indexed, toi da 1000 dong/lan) cho cac tep lon ma khong bi cat duoi.
     Neu truyen start_line < 0 (vi du -120) se doc N dong cuoi tep.
@@ -234,8 +286,8 @@ def _parse_batch_spec(spec: str, default_root: str) -> tuple[str, str, int, int]
     return item_root, rel_path, start_line, end_line
 
 
-@mcp.tool
-def read_code_batch(root: str = "projects", specs: list[str] = []) -> str:
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+def read_code_batch(root: str = "projects", specs: Optional[list[str]] = None) -> str:
     """Doc gop nhieu vung ma nguon/tai lieu trong DUY NHAT 1 lan goi tool (toi da 10 muc, tong tran 160 KB).
     Truyen danh sach chuoi 'specs' dang 'rel_path:start-end' (hoac 'root:rel_path:start-end'), vi du:
     ['src/app.py:1-250', 'src/core/engine.py:100-400'].
@@ -275,7 +327,7 @@ def read_code_batch(root: str = "projects", specs: list[str] = []) -> str:
     return "\n\n".join(sections)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def list_symbols(root: str = "projects", rel_path: str = "", include_private_fn: bool = True) -> dict:
     """Trich muc luc cau truc (struct/fn trong Rust; heading trong Markdown; def/class trong Python; function/class trong JS/TS) kem so dong."""
     target = _safe_path(root, rel_path)
@@ -338,7 +390,7 @@ def list_symbols(root: str = "projects", rel_path: str = "", include_private_fn:
     }
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def search_code(
     root: str = "projects",
     query: str = "",
@@ -408,7 +460,7 @@ def _run_git(base: Path, args: list[str]) -> str:
     return proc.stdout
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def git_audit(
     root: str = "projects",
     mode: str = "status",
@@ -477,8 +529,14 @@ if __name__ == "__main__":
     for alias, path in ALLOWED_DIRS.items():
         status = "OK" if path.exists() else "CHUA TON TAI"
         print(f"  - {alias}: {path} [{status}]")
-    print(f"URL gan vao Gemini Web: {PUBLIC_MCP_HOST.rstrip('/')}{secret_path}")
-    print("(Luu y: Giu kin URL tren, khong chia se cong khai!)")
+    print(f"Che do xac thuc: {AUTH_MODE}")
+    if AUTH_PROVIDER:
+        print(f"URL gan vao Gemini Web: {PUBLIC_MCP_HOST.rstrip('/')}{MCP_PATH}")
+        print("  -> Gemini tu dang ky client (DCR) va xin quyen qua OAuth 2.1.")
+        print("  -> URL nay KHONG con la bi mat: thieu Bearer token hop le la 401.")
+    else:
+        print(f"URL gan vao Gemini Web: {PUBLIC_MCP_HOST.rstrip('/')}/mcp-{_mask(SECRET_TOKEN)}")
+        print(f"(Token day du nam trong file: {KEY_FILE} - dung chia se man hinh/terminal!)")
     print("=" * 60)
     port = int(os.environ.get("MCP_PORT", "8091"))
-    mcp.run(transport="http", host="127.0.0.1", port=port, path=secret_path)
+    mcp.run(transport="http", host="127.0.0.1", port=port, path=MCP_PATH)

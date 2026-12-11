@@ -1,0 +1,228 @@
+"""OAuth 2.1 authorization server cho Gemini Custom MCP connector.
+
+Thay the "URL bi mat" bang xac thuc that:
+  - Gemini la OAuth client (tu dong DCR - RFC 7591)
+  - Server nay la authorization server, mount san:
+        /.well-known/oauth-authorization-server
+        /.well-known/oauth-protected-resource
+        /authorize   (authorization code + PKCE S256)
+        /token       (code + refresh)
+        /register    (DCR)
+        /revoke
+    (cac route do FastMCP/mcp-sdk cung cap; lop nay chi them persistence + chinh sach)
+
+Vi sao khong dung "secret path" lam co che chinh: path nam trong URL, URL nam trong
+lich su trinh duyet, log Cloudflare, screenshot, v.v. OAuth token thi khong.
+
+Bien moi truong:
+    MCP_PUBLIC_HOST              https URL cong khai cua tunnel (bat buoc)
+    MCP_OAUTH_STATE_FILE         mac dinh: <mcp-server>/.oauth_state.json
+    MCP_OAUTH_ALLOW_LOCAL_REDIRECT=1  cho phep redirect ve 127.0.0.1 (chi de test tay)
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any, Iterable
+
+from fastmcp.server.auth.auth import ClientRegistrationOptions, RevocationOptions
+from fastmcp.server.auth.providers.in_memory import InMemoryOAuthProvider
+from mcp.server.auth.provider import (
+    AccessToken,
+    AuthorizationParams,
+    RefreshToken,
+    RegistrationError,
+)
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+
+DEFAULT_STATE_FILE = Path(__file__).parent / ".oauth_state.json"
+DEFAULT_AUDIT_FILE = Path(__file__).parent / "audit.log"
+
+# 6 redirect URI chinh thuc cua Gemini (README.md:66-71).
+GOOGLE_REDIRECT_PATTERNS: tuple[str, ...] = (
+    r"^https://oauth-redirect\.googleusercontent\.com/(?:r|a)/.+$",
+    r"^https://oauth-redirect-sandbox\.googleusercontent\.com/(?:r|a)/.+$",
+    r"^https://oauth-redirect-test\.googleusercontent\.com/(?:r|a)/.+$",
+)
+
+# Chi bat khi test tay tren may: http://127.0.0.1:<port>/...
+LOCAL_REDIRECT_PATTERN = r"^http://(?:127\.0\.0\.1|localhost):\d{2,5}/\S*$"
+
+DEFAULT_ACCESS_TOKEN_TTL = 60 * 60
+
+
+class RedirectNotAllowed(RegistrationError):
+    """redirect_uri không nằm trong allowlist (RFC 7591 §3.2.2 invalid_redirect_uri)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(error="invalid_redirect_uri", error_description=message)
+
+
+class FileBackedOAuthProvider(InMemoryOAuthProvider):
+    """InMemoryOAuthProvider + luu client/token xuong dia + allowlist redirect_uri.
+
+    - Persistence: restart server khong lam mat refresh token (Gemini khong phai link lai).
+    - Allowlist: DCR la mo, nen phai chan client dang ky redirect_uri la cua ke tan cong;
+      neu khong, bat ky ai biet URL deu tu dang ky roi tu cap token cho chinh ho.
+    - Refresh token KHONG xoay (Persistent Linking): giu nguyen refresh token cu, chi
+      cap access token moi. Client nao khong luu refresh token moi van hoat dong.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        state_file: str | os.PathLike[str] = DEFAULT_STATE_FILE,
+        audit_file: str | os.PathLike[str] = DEFAULT_AUDIT_FILE,
+        allow_local_redirects: bool = False,
+        extra_redirect_patterns: Iterable[str] = (),
+        access_token_ttl: int = DEFAULT_ACCESS_TOKEN_TTL,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(
+            base_url=base_url,
+            client_registration_options=ClientRegistrationOptions(enabled=True),
+            revocation_options=RevocationOptions(enabled=True),
+            **kwargs,
+        )
+        self.state_file = Path(state_file)
+        self.audit_file = Path(audit_file)
+        self.access_token_ttl = access_token_ttl
+        self.redirect_patterns = [re.compile(p) for p in GOOGLE_REDIRECT_PATTERNS]
+        if allow_local_redirects:
+            self.redirect_patterns.append(re.compile(LOCAL_REDIRECT_PATTERN))
+        for pattern in extra_redirect_patterns:
+            self.redirect_patterns.append(re.compile(pattern))
+        self._load_state()
+
+    # ------------------------------------------------------------------ policy
+    def validate_redirect_uri(self, uri: str) -> bool:
+        return any(p.match(uri) for p in self.redirect_patterns)
+
+    async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        redirect_uris = [str(u) for u in (client_info.redirect_uris or [])]
+        if not redirect_uris:
+            raise RedirectNotAllowed("Thieu redirect_uris")
+        rejected = [u for u in redirect_uris if not self.validate_redirect_uri(u)]
+        if rejected:
+            self._audit("register_rejected", client_id=client_info.client_id, redirect_uris=rejected)
+            raise RedirectNotAllowed(f"redirect_uri khong duoc phep: {rejected[0]}")
+        await super().register_client(client_info)
+        self._save_state()
+        self._audit("register", client_id=client_info.client_id, redirect_uris=redirect_uris)
+
+    async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
+        # Provider goc tu dong cap code (khong co trang consent). Voi allowlist
+        # redirect_uri o tren, code chi den duoc host cua Google => an toan cho
+        # truong hop 1 nguoi dung, khong can UI.
+        self._audit("authorize", client_id=client.client_id, redirect_uri=str(params.redirect_uri))
+        return await super().authorize(client, params)
+
+    async def exchange_authorization_code(
+        self, client: OAuthClientInformationFull, authorization_code: Any
+    ) -> OAuthToken:
+        token = await super().exchange_authorization_code(client, authorization_code)
+        self._save_state()
+        self._audit("token_issued", client_id=client.client_id, grant="authorization_code")
+        return token
+
+    async def exchange_refresh_token(
+        self, client: OAuthClientInformationFull, refresh_token: RefreshToken, scopes: list[str]
+    ) -> OAuthToken:
+        token = await super().exchange_refresh_token(client, refresh_token, scopes)
+        # Persistent Linking: tra lai dung refresh token cu, huy cai moi.
+        rotated = token.refresh_token
+        if rotated and rotated != refresh_token.token:
+            self.refresh_tokens.pop(rotated, None)
+            self._refresh_to_access_map.pop(rotated, None)
+        self.refresh_tokens[refresh_token.token] = refresh_token
+        self._refresh_to_access_map[refresh_token.token] = token.access_token
+        self._access_to_refresh_map[token.access_token] = refresh_token.token
+        token.refresh_token = refresh_token.token
+        self._save_state()
+        self._audit("token_refreshed", client_id=client.client_id)
+        return token
+
+    async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
+        await super().revoke_token(token)
+        self._save_state()
+        self._audit("revoke", client_id=getattr(token, "client_id", None))
+
+    # -------------------------------------------------------------- persistence
+    def _save_state(self) -> None:
+        try:
+            payload = {
+                "version": 1,
+                "savedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "clients": {k: v.model_dump(mode="json") for k, v in self.clients.items()},
+                "access_tokens": {k: v.model_dump(mode="json") for k, v in self.access_tokens.items()},
+                "refresh_tokens": {k: v.model_dump(mode="json") for k, v in self.refresh_tokens.items()},
+                "access_to_refresh": dict(self._access_to_refresh_map),
+                "refresh_to_access": dict(self._refresh_to_access_map),
+            }
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.state_file.with_suffix(self.state_file.suffix + ".tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, self.state_file)
+            try:
+                os.chmod(self.state_file, 0o600)
+            except OSError:
+                pass
+        except Exception as exc:  # khong duoc lam chet server vi loi ghi file
+            print(f"[oauth] Khong luu duoc state: {exc}")
+
+    def _load_state(self) -> None:
+        if not self.state_file.exists():
+            return
+        try:
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
+            now = time.time()
+            self.clients = {
+                k: OAuthClientInformationFull.model_validate(v) for k, v in data.get("clients", {}).items()
+            }
+            self.access_tokens = {
+                k: AccessToken.model_validate(v)
+                for k, v in data.get("access_tokens", {}).items()
+                if (v.get("expires_at") or now + 1) > now
+            }
+            self.refresh_tokens = {
+                k: RefreshToken.model_validate(v) for k, v in data.get("refresh_tokens", {}).items()
+            }
+            self._access_to_refresh_map = dict(data.get("access_to_refresh", {}))
+            self._refresh_to_access_map = dict(data.get("refresh_to_access", {}))
+        except Exception as exc:
+            print(f"[oauth] State hong, bo qua ({self.state_file}): {exc}")
+
+    # ------------------------------------------------------------------- audit
+    def _audit(self, event: str, **fields: Any) -> None:
+        record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "event": event, **fields}
+        try:
+            self.audit_file.parent.mkdir(parents=True, exist_ok=True)
+            with self.audit_file.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+        print(f"[oauth] {event}: {fields.get('client_id') or ''}")
+
+
+def is_placeholder_host(host: str) -> bool:
+    return (not host) or "your-domain.example" in host or not host.startswith("https://")
+
+
+def build_provider() -> FileBackedOAuthProvider:
+    """Tao provider tu bien moi truong. Nem loi ro rang neu thieu cau hinh."""
+    host = os.environ.get("MCP_PUBLIC_HOST", "").strip().rstrip("/")
+    if is_placeholder_host(host):
+        raise RuntimeError(
+            "MCP_AUTH_MODE=oauth can MCP_PUBLIC_HOST la URL HTTPS that cua tunnel "
+            f"(hien tai: {host!r}). Vi du: MCP_PUBLIC_HOST=https://abc-xyz.trycloudflare.com"
+        )
+    return FileBackedOAuthProvider(
+        base_url=host,
+        state_file=os.environ.get("MCP_OAUTH_STATE_FILE", str(DEFAULT_STATE_FILE)),
+        audit_file=os.environ.get("MCP_AUDIT_FILE", str(DEFAULT_AUDIT_FILE)),
+        allow_local_redirects=os.environ.get("MCP_OAUTH_ALLOW_LOCAL_REDIRECT", "") == "1",
+    )

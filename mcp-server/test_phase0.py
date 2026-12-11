@@ -1,0 +1,112 @@
+"""Phase 0 regression tests cho MCP server read-only.
+
+Chay: python -m pytest mcp-server/test_phase0.py -q
+"""
+import inspect
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+# Cho phep chay test ma khong can cai fastmcp: stub toi thieu neu thieu.
+try:  # pragma: no cover
+    import fastmcp  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    stub = types.ModuleType("fastmcp")
+
+    class _FastMCP:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def tool(self, *args, **kwargs):
+            if len(args) == 1 and callable(args[0]) and not kwargs:
+                return args[0]
+
+            def deco(fn):
+                return fn
+            return deco
+
+        def run(self, *args, **kwargs):
+            raise RuntimeError("stub FastMCP khong chay server")
+
+    stub.FastMCP = _FastMCP
+    sys.modules["fastmcp"] = stub
+
+import readonly_mcp as m  # noqa: E402
+
+
+def _raw(tool):
+    """FastMCP boc ham goc trong .fn (hoac tra ve chinh no neu la ham thuong)."""
+    return getattr(tool, "fn", tool)
+
+
+# ---------------------------------------------------------------- 0.3 byte
+def test_byte_budget_dem_utf8_bytes_khong_phai_ky_tu(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    src = tmp_path / "vi.txt"
+    src.write_text(
+        "\n".join(f"Dòng số {i} có dấu tiếng Việt và emoji 🚀🚀" for i in range(1, 800)),
+        encoding="utf-8",
+    )
+
+    out = m._read_numbered_slice("workspace", "vi.txt", 1, 800, byte_budget=4000)
+
+    assert "Dung som" in out, "phai cat som khi vuot ngan sach"
+    # Cho phep sai so nho cho header + dong thong bao cat.
+    assert len(out.encode("utf-8")) <= 4000 + 200, (
+        f"vuot ngan sach: {len(out.encode('utf-8'))} bytes"
+    )
+
+
+def test_byte_budget_khong_cat_khi_du_cho(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    src = tmp_path / "small.txt"
+    src.write_text("a\nb\nc\n", encoding="utf-8")
+    out = m._read_numbered_slice("workspace", "small.txt", 1, 3, byte_budget=10_000)
+    assert "Dung som" not in out
+    assert "3: c" in out
+
+
+# ------------------------------------------------- 0.4 mutable default arg
+def test_read_code_batch_default_khong_phai_list_rong():
+    sig = inspect.signature(_raw(m.read_code_batch))
+    assert sig.parameters["specs"].default is None
+
+
+def test_read_code_batch_specs_rong_thi_bao_loi():
+    with pytest.raises(ValueError):
+        _raw(m.read_code_batch)(specs=None)
+
+
+# ------------------------------------------------ 0.5 khong lo token day du
+def test_mask_khong_lo_token():
+    mask = getattr(m, "_mask", None)
+    if mask is None:  # _mask duoc dinh nghia trong __main__, chap nhan vang mat
+        pytest.skip("_mask chi ton tai trong entrypoint")
+    token = "0123456789abcdef0123456789abcdef"
+    masked = mask(token)
+    assert token not in masked
+    assert masked.startswith("0123") and masked.endswith("cdef")
+
+
+# --------------------------------------- regression: chan path traversal
+@pytest.mark.parametrize("bad", ["../../etc/passwd", "..\\..\\windows\\win.ini", "/etc/passwd"])
+def test_safe_path_chan_traversal(bad):
+    with pytest.raises(Exception):
+        m._safe_path("workspace", bad)
+
+
+def test_safe_path_chan_file_bi_cam(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / ".env").write_text("SECRET=1", encoding="utf-8")
+    with pytest.raises(Exception):
+        m._safe_path("workspace", ".env")
+
+
+# ------------------------------------- regression: git ref khong bi injection
+@pytest.mark.parametrize("bad", ["main; rm -rf /", "--upload-pack=evil", "a b", "`id`"])
+def test_git_ref_regex_chan_injection(bad):
+    assert not m.SAFE_GIT_REF_RE.match(bad)

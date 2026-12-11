@@ -16,6 +16,8 @@ bridge/runtime/
 bridge/ledger/
 last_neon_chat.json
 *.log
+.oauth_state.json
+.oauth_state.json.tmp
 
 # Python / Node / OS
 mcp-server/.venv/

@@ -1,1 +1,10 @@
-fastmcp>=2.0.0
+# Runtime dependencies cho MCP server read-only.
+# Cài: mcp-server\.venv\Scripts\python.exe -m pip install -r mcp-server\requirements.txt
+#
+# Cần >=2.10 vì oauth_provider.py dùng InMemoryOAuthProvider + ClientRegistrationOptions
+# (OAuth 2.1 authorization server). Đã kiểm thử với fastmcp 4.2.8.
+fastmcp>=2.10.0,<5
+
+# Chỉ cần cho test (tùy chọn)
+pytest>=8
+httpx>=0.27
