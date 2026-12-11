@@ -26,14 +26,15 @@ node context-packer/pack-prompt.js pack `
 Lệnh này gom: `git status --short`, `git diff --stat`, `<PROJECT_STATE_LEDGER>` và 2 lượt trao đổi gần nhất, rồi ghi `runtime_data/prompt_ready.md`.
 
 - Dòng đầu luôn là `@LocalReadOnly ` để Gemini gắn connector đọc mã nguồn.
-- `--clip` copy thẳng vào clipboard (UTF-8, giữ dấu tiếng Việt).
-- `--mode plan` khi cần kế hoạch; `--mode dialectic` khi cần phản biện.
+- `--clip` copy thẳng vào clipboard (UTF-8, giữ dấu tiếng Việt). Nếu clipboard bị chặn, lệnh chỉ cảnh báo và file vẫn được tạo.
+- `--mode plan` khi cần kế hoạch; `--mode dialectic` khi cần phản biện. Giá trị khác bị từ chối.
+- `--out` chỉ ghi đè khi có `--force`.
 
 ### Bước 2 — Người dùng dán lên Gemini Web
 
 1. Mở `gemini.google.com`, tạo chat mới.
 2. `Ctrl + V`.
-3. Kiểm tra chip `@LocalReadOnly` đã xuất hiện ở đầu prompt (nếu chưa, gõ `@` và chọn connector).
+3. Kiểm tra chip `@LocalReadOnly` đã xuất hiện ở đầu prompt. Nếu chưa có connector: **Tuỳ chỉnh → Trình kết nối → + Tuỳ chỉnh**, dán URL MCP server (`Start-MCP.bat` in ra), để trống 2 ô OAuth; sau đó gõ `@` và chọn connector.
 4. Gửi và chờ trả lời. Có thể yêu cầu Gemini xuất kèm khối `<LEDGER_DELTA>` để cập nhật trạng thái dự án.
 
 ### Bước 3 — Ghi lại phản hồi và thi công

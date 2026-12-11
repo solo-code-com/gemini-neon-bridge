@@ -47,4 +47,4 @@ jobs:
       - name: Compile
         run: python -m py_compile mcp-server/readonly_mcp.py mcp-server/oauth_provider.py
       - name: Tests (Phase 0 + OAuth 2.1)
-        run: python -m pytest mcp-server/test_phase0.py mcp-server/test_oauth.py -q
+        run: python -m pytest mcp-server/test_phase0.py mcp-server/test_roots.py mcp-server/test_oauth.py -q

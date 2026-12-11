@@ -109,15 +109,22 @@ node context-packer/pack-prompt.js ledger --reset --cwd "F:\Project\MyApp"
 
 Prompt sinh ra bắt đầu bằng `@LocalReadOnly ` và gồm: `git status --short`, `git diff --stat`, `<PROJECT_STATE_LEDGER>`, 2 lượt trao đổi gần nhất, đề bài hiện tại.
 
+- `--mode` chỉ nhận `plan` hoặc `dialectic`; giá trị khác **báo lỗi** (không âm thầm đổi thành plan).
+- `--out` từ chối ghi đè file đã có, trừ khi thêm `--force`.
+- `--clip` lỗi (Group Policy, thiếu `xclip`) chỉ cảnh báo; file vẫn được tạo.
+- Thư mục dữ liệu mặc định là `runtime_data/`, đổi bằng `NEON_BRIDGE_HOME`.
+
 Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy đủ.
 
 ---
 
 ## 4. Dashboard (chỉ local)
 
-Click **Dashboard.bat** → `http://127.0.0.1:8099`. Xem trạng thái server/tunnel/metadata/connector, start-stop, quản lý thư mục, xem log JSONL.
+Click **Dashboard.bat** (hoặc `cd context-packer && npm run start:dashboard`) → `http://127.0.0.1:8099`. Xem trạng thái server/tunnel/metadata/connector, start-stop, quản lý thư mục, xem log JSONL.
 
 Bind cứng loopback, token mỗi lần chạy (`runtime_data/dashboard_token`), chặn `Host`/`Origin` lạ. **Không** public port này.
+
+Nút Stop chỉ dừng tiến trình **của repo này** (theo PID ghi lúc Start, hoặc command line khớp đường dẫn repo), không kill mọi `cloudflared`/`python` trên máy.
 
 ---
 
@@ -135,13 +142,14 @@ Bind cứng loopback, token mỗi lần chạy (`runtime_data/dashboard_token`),
 │   └── .env.local         # token tunnel, host, port (gitignore)
 ├── context-packer/        # Node, 0 dependency
 │   ├── pack-prompt.js     # CLI pack/record/ledger
+│   ├── modules/config.js  # MENTION + slug dùng chung
 │   ├── modules/PromptPacker.js
 │   ├── modules/LivingLedgerEngine.js
 │   ├── dashboard/         # web UI local
-│   └── test/packer.test.js
+│   └── test/              # packer + dashboard tests
 ├── skill/dialectic-review/SKILL.md
 ├── Start-MCP.bat  Stop-MCP.bat  Roots.bat  Dashboard.bat
-└── runtime_data/          # turns, ledger, log (gitignore)
+└── runtime_data/          # turns, ledger, log, dashboard_token (gitignore)
 ```
 
 ---
@@ -149,7 +157,7 @@ Bind cứng loopback, token mỗi lần chạy (`runtime_data/dashboard_token`),
 ## 6. Bảo mật
 
 - Server MCP **chỉ đọc**: 9 tool, đều `readOnlyHint`; không có `write_file`, `delete`, `run_command`.
-- Đường dẫn bị chặn thoát khỏi root (`..`, absolute), chặn file nhạy cảm (`.env`, `.secret_key`, `.oauth_state*`, `id_rsa`, `credentials.json`…).
+- Đường dẫn bị chặn thoát khỏi root (`..`, absolute), chặn file nhạy cảm (`.env`, `.secret_key`, `.oauth_state*`, `id_rsa`, `credentials.json`…). So sánh tên **không phân biệt hoa/thường** (Windows coi `.ENV` là `.env`), chặn canonical path của OAuth state khi đổi tên qua `MCP_OAUTH_STATE_FILE`, và `git_audit` từ chối `diff` nếu thay đổi chạm file bị chặn.
 - OAuth state lưu `mcp-server/.oauth_state.json` (quyền 600, gitignore).
 - Dashboard chỉ nghe `127.0.0.1`, không đưa ra Internet.
 

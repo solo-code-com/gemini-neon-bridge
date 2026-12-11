@@ -1,13 +1,15 @@
 @echo off
 setlocal EnableDelayedExpansion
-title Solo-Code-MCP MCP - Start
+title LocalReadOnly MCP - Start
 cd /d "%~dp0"
 
+set "REPO=%~dp0"
 set "MCP_DIR=%~dp0mcp-server"
 set "PY=%MCP_DIR%\.venv\Scripts\python.exe"
 set "CFG=%USERPROFILE%\.cloudflared\neon-mcp.yml"
 set "CLOUDFLARED=C:\Program Files (x86)\cloudflared\cloudflared.exe"
 if not exist "%CLOUDFLARED%" set "CLOUDFLARED=cloudflared"
+set "PID_DIR=%~dp0runtime_data"
 set "MCP_PORT=8091"
 
 REM --- Nap mcp-server\.env.local ---
@@ -31,6 +33,8 @@ if not exist "%PY%" (
   exit /b 1
 )
 
+if not exist "!PID_DIR!" mkdir "!PID_DIR!"
+
 echo ============================================================
 echo   LOCAL READONLY MCP  -  !MCP_PUBLIC_HOST!
 echo ============================================================
@@ -44,7 +48,7 @@ if defined LISTENING (
   echo [i] Server da chay san tren cong %MCP_PORT%.
 ) else (
   echo [1/2] Dang mo MCP server...
-  start "MCP Server - Solo-Code-MCP" /min cmd /c ""!PY!" "!MCP_DIR!\readonly_mcp.py""
+  powershell -NoProfile -Command "$p = Start-Process -FilePath '!PY!' -ArgumentList @('!MCP_DIR!\readonly_mcp.py') -WorkingDirectory '!MCP_DIR!' -WindowStyle Minimized -PassThru; Set-Content -Path '!PID_DIR!\mcp.pid' -Value $p.Id"
 )
 
 REM --- Tunnel: bo qua neu cloudflared da chay ---
@@ -52,11 +56,11 @@ tasklist /fi "imagename eq cloudflared.exe" 2>nul | find /i "cloudflared.exe" >n
 if errorlevel 1 (
   if exist "!CFG!" (
     echo [2/2] Dang mo Cloudflare Tunnel...
-    start "Cloudflare Tunnel - neon-mcp" /min cmd /c ""!CLOUDFLARED!" tunnel --config "!CFG!" run"
+    powershell -NoProfile -Command "$p = Start-Process -FilePath '!CLOUDFLARED!' -ArgumentList @('tunnel','--config','!CFG!','run') -WindowStyle Minimized -PassThru; Set-Content -Path '!PID_DIR!\tunnel.pid' -Value $p.Id"
   ) else (
     if defined CF_TUNNEL_TOKEN (
       echo [2/2] Khong thay file cau hinh, chay bang token...
-      start "Cloudflare Tunnel - neon-mcp" /min cmd /c ""!CLOUDFLARED!" tunnel run --token !CF_TUNNEL_TOKEN!"
+      powershell -NoProfile -Command "$p = Start-Process -FilePath '!CLOUDFLARED!' -ArgumentList @('tunnel','run','--token','!CF_TUNNEL_TOKEN!') -WindowStyle Minimized -PassThru; Set-Content -Path '!PID_DIR!\tunnel.pid' -Value $p.Id"
     ) else (
       echo [CANH BAO] Khong co tunnel config lan token: chi chay noi bo.
     )
@@ -88,8 +92,8 @@ if defined READY (
   echo   De trong 2 o OAuth - Gemini tu dang ky va xac thuc.
 ) else (
   echo   [X] Chua len duoc sau 20 giay.
-  echo       - Mo cua so "Cloudflare Tunnel" / "MCP Server" dang thu nho de xem loi.
-  echo       - Kiem tra DNS mcp.starcraft.site va Bot Fight Mode.
+  echo       - Mo cua so "MCP Server" / "Cloudflare Tunnel" dang thu nho de xem loi.
+  echo       - Kiem tra DNS cua !MCP_PUBLIC_HOST! va Bot Fight Mode.
 )
 echo.
 echo   Dung: chay Stop-MCP.bat

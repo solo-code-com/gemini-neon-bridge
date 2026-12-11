@@ -35,6 +35,7 @@ Nếu bạn sửa server để thêm tool ghi/shell, hãy coi đó là thay đ�
 - Mặc định `MCP_AUTH_MODE=oauth|both`: OAuth 2.1 + PKCE + Dynamic Client Registration. Thiếu Bearer token hợp lệ → 401.
 - Redirect URI bị allowlist về domain của Google; đặt `MCP_OAUTH_ALLOW_LOCAL_REDIRECT=1` chỉ khi test client local.
 - Chế độ `MCP_AUTH_MODE=path` (URL `/mcp-<token>`) chỉ để tương thích ngược, **không khuyến nghị**: ai biết URL là đọc được.
+- Nếu `MCP_PUBLIC_HOST` chưa cấu hình, hoặc provider OAuth lỗi khi khởi tạo, server **tự chuyển sang `path`** và in cảnh báo. Kiểm tra dòng `Che do xac thuc:` khi start; muốn OAuth tuyệt đối thì đặt `MCP_AUTH_MODE=oauth` và sửa lỗi provider thay vì để fallback.
 - `mcp-server/.oauth_state.json` chứa access/refresh token (quyền 600, đã gitignore). Ai đọc được file này chiếm được quyền đọc máy — đừng đưa lên cloud, đừng dán vào issue.
 - File này cũng bị chặn khỏi chính MCP server, nên AI không đọc được token của nó.
 
@@ -48,10 +49,11 @@ Server chặn `.env`, `.key`, `.pem`, nhưng **không thể** phát hiện API k
 - Token 24 byte mỗi lần chạy, gửi qua header `x-dashboard-token`.
 - Chặn `Host` lạ (DNS rebinding) và `Origin` cross-site; thao tác thay đổi phải `POST` + `application/json`.
 - Dashboard gọi lại đúng `Start-MCP.bat`, `Stop-MCP.bat`, `manage_roots.py` — không có logic quyền hạn riêng.
+- `Stop-MCP.bat` chỉ dừng tiến trình của repo này (PID ghi lúc Start, hoặc command line khớp đường dẫn repo), không kill mọi `cloudflared`/`python` trên máy.
 
 ## 6. Nhật ký
 
-`runtime_data/logs/bridge-*.jsonl` và `runtime_data/turns/` chứa đường dẫn dự án, nội dung trao đổi và mã lỗi. Không đính kèm công khai khi báo lỗi. Đặt `NEON_LOG_LEVEL=warn` hoặc `NEON_LOG_FILE=0` để giảm lượng ghi.
+`runtime_data/logs/packer-*.jsonl` (file `bridge-*.jsonl` cũ vẫn được dashboard đọc) và `runtime_data/turns/` chứa đường dẫn dự án, nội dung trao đổi và mã lỗi. Không đính kèm công khai khi báo lỗi. Đặt `NEON_LOG_LEVEL=warn` hoặc `NEON_LOG_FILE=0` để giảm lượng ghi.
 
 ## 7. Prompt injection
 
