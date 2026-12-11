@@ -12,7 +12,7 @@ from fastmcp import FastMCP
 # Lưu ý bảo mật: Chỉ trỏ vào thư mục dự án cụ thể, TUYỆT ĐỐI KHÔNG trỏ vào gốc C:\ hoặc D:\
 ALLOWED_DIRS: dict[str, Path] = {
     "workspace": Path(__file__).parent / "workspace",
-    "projects": Path(r"D:\Projects\SampleRepo"),
+    "projects": Path(r"F:\Project\chat_gemini"),
 }
 
 # Đường dẫn gốc thư mục trên domain Cloudflare Tunnel của bạn (chỉ dùng để hiển thị log hướng dẫn)

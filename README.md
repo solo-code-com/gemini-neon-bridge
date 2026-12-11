@@ -123,6 +123,33 @@ Gemini Web (Cloud) ──HTTPS──▶ Cloudflare Tunnel ──▶ readonly_mcp
 > Kiểm chứng nhanh bằng curl: `curl https://<host>/.well-known/oauth-authorization-server` phải trả JSON có `authorization_endpoint`, `token_endpoint`, `registration_endpoint`; còn `curl -X POST https://<host>/mcp` **không** kèm `Authorization` phải trả **401**.
 > Client/token OAuth được lưu ở `mcp-server/.oauth_state.json` (đã gitignore) nên restart server không phải liên kết lại; mọi sự kiện ghi vào `mcp-server/audit.log`.
 
+### Bước 5 (tuỳ chọn): domain riêng bằng Tunnel token (khi `tunnel login` lỗi)
+
+Nếu `cloudflared tunnel login` báo `Failed to fetch resource` và không tạo được `cert.pem`, dùng đường token — tunnel do dashboard quản, máy chỉ giữ token:
+
+1. **Zero Trust $\rightarrow$ Networks $\rightarrow$ Tunnels $\rightarrow$ Create a tunnel $\rightarrow$ Cloudflared**, đặt tên (ví dụ `neon-mcp`), copy **token**.
+2. **DNS:** thêm `CNAME` tên `mcp` trỏ tới `<TUNNEL_ID>.cfargotunnel.com`, **Proxied**. Form đòi "IPv4 address" là bạn đang chọn bản ghi `A` — đổi sang `CNAME`.
+3. Khai báo ingress ngay trên máy (không phụ thuộc dashboard):
+   ```yaml
+   # %USERPROFILE%\.cloudflared\neon-mcp.yml
+   tunnel: <TUNNEL_ID>
+   credentials-file: C:\Users\<USER>\.cloudflared\<TUNNEL_ID>.json
+   ingress:
+     - hostname: mcp.<domain>
+       service: http://127.0.0.1:8091
+     - service: http_status:404
+   ```
+   `<TUNNEL_ID>.json` = `{"AccountTag": "...", "TunnelSecret": "...", "TunnelID": "..."}`. Token chính là base64 của ba trường này (`TunnelSecret` giữ nguyên chuỗi `s` trong token).
+4. `mcp-server/.env.local` (đã gitignore, **và** bị chính MCP server chặn đọc):
+   ```
+   CF_TUNNEL_TOKEN=<token>
+   MCP_PUBLIC_HOST=https://mcp.<domain>
+   MCP_PORT=8091
+   ```
+5. Chạy `mcp-server\start_mcp.bat`: nó ưu tiên `neon-mcp.yml`, fallback sang token.
+
+> ⚠️ Nếu zone bật **Bot Fight Mode**, Cloudflare trả `403` / `error code: 1010` cho client không giả lập browser (ví dụ `Python-urllib`). Trước khi gắn vào Gemini, tắt Bot Fight Mode cho zone đó hoặc tạo WAF *Skip* cho `/mcp` và `/.well-known/*`.
+
 ---
 
 ## Phần 3: Cài Đặt Cầu Nối `/neon` & Zero-CDP Extension (Tuỳ Chọn Cho IDE)
