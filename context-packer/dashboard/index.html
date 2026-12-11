@@ -1036,6 +1036,10 @@
   $('inboxExportHandoff').addEventListener('click', inboxExportHandoff);
   updateInboxButtons();
 
+  // Mo thang tab qua ?tab=packer|inbox (MCP.bat option 7/8).
+  const startTab = (params.get('tab') || '').toLowerCase();
+  if (startTab === 'packer' || startTab === 'inbox') switchTab(startTab);
+
   loadStatus();
   setInterval(() => { if (!document.hidden) loadStatus(); }, 6000);
 })();

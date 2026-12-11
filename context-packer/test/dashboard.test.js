@@ -590,6 +590,21 @@ test('I.6 /api/inbox/clear-done chặn thiếu token', async () => {
   }
 });
 
+test('D.23 /?token giữ tab hợp lệ và bỏ tab lạ khi 302', async () => {
+  const { server, port } = await startServer();
+  try {
+    const inbox = await request({ port, pathName: `/?token=${TOKEN}&tab=inbox` });
+    assert.strictEqual(inbox.status, 302);
+    assert.strictEqual(inbox.headers.location, '/?tab=inbox');
+
+    const bad = await request({ port, pathName: `/?token=${TOKEN}&tab=evil` });
+    assert.strictEqual(bad.status, 302);
+    assert.strictEqual(bad.headers.location, '/');
+  } finally {
+    server.close();
+  }
+});
+
 // ------------------------------------------- polish: id, browse, hand-off
 test('R.1 /api/inbox dùng id theo tên file, bỏ qua meta.id lệch', async () => {
   const { server, port } = await startServer();
@@ -669,6 +684,7 @@ test('R.3 index.html có nút Browse và Inbox-to-Packer', () => {
   assert.match(html, /Chờ giao/);
   assert.match(html, /id="inboxExportHandoff"/);
   assert.match(html, /id="harnessBadge"/);
+  assert.match(html, /params\.get\('tab'\)/);
 });
 
 // ----------------------------------------------------- Solo-Code Harness

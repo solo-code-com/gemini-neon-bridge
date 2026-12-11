@@ -6,12 +6,15 @@ cd /d "%~dp0"
 set "INTERACTIVE=1"
 if not "%~1"=="" set "INTERACTIVE=0"
 
-REM Có thể gọi trực tiếp từ shortcut: MCP.bat start|stop|dashboard|roots|status
+REM Có thể gọi trực tiếp: MCP.bat start|stop|dashboard|roots|status|info|inbox|packer
 if /i "%~1"=="start" goto do_start
 if /i "%~1"=="stop" goto do_stop
 if /i "%~1"=="dashboard" goto do_dashboard
 if /i "%~1"=="roots" goto do_roots
 if /i "%~1"=="status" goto do_status
+if /i "%~1"=="info" goto do_info
+if /i "%~1"=="inbox" goto do_inbox
+if /i "%~1"=="packer" goto do_packer
 goto menu
 
 :menu
@@ -29,15 +32,21 @@ echo   2. Tat ket noi
 echo   3. Mo Dashboard
 echo   4. Quan ly thu muc duoc doc
 echo   5. Lam moi trang thai
+echo   6. Xem dia chi ket noi + token Dashboard
+echo   7. Mo Dashboard - Hop thu viec
+echo   8. Mo Dashboard - Gui yeu cau
 echo   0. Thoat
 echo.
 set "CH="
-set /p "CH=Chon [0-5]: "
+set /p "CH=Chon [0-8]: "
 if "%CH%"=="1" goto do_start
 if "%CH%"=="2" goto do_stop
 if "%CH%"=="3" goto do_dashboard
 if "%CH%"=="4" goto do_roots
 if "%CH%"=="5" goto menu
+if "%CH%"=="6" goto do_info
+if "%CH%"=="7" goto do_inbox
+if "%CH%"=="8" goto do_packer
 if "%CH%"=="0" exit /b 0
 goto menu
 
@@ -50,11 +59,51 @@ set "TUN_UP=0"
 tasklist /fi "imagename eq cloudflared.exe" 2>nul | find /i "cloudflared.exe" >nul && set "TUN_UP=1"
 exit /b 0
 
+:probe_dash
+set "DASH_UP=0"
+for /f "tokens=*" %%L in ('netstat -ano ^| findstr /R /C:":8099 .*LISTENING"') do set "DASH_UP=1"
+exit /b 0
+
+:get_public
+set "PUB="
+if exist "%~dp0mcp-server\.env.local" (
+  for /f "usebackq tokens=1,* delims==" %%A in ("%~dp0mcp-server\.env.local") do (
+    if /i "%%A"=="MCP_PUBLIC_HOST" set "PUB=%%B"
+  )
+)
+exit /b 0
+
+:get_token
+set "TOK="
+if exist "%~dp0runtime_data\dashboard_token" set /p TOK=<"%~dp0runtime_data\dashboard_token"
+exit /b 0
+
 :do_status
 call :probe
 echo Dich vu doc ma nguon : !MCP_UP! (1=dang chay)
 echo Dashboard            : !DASH_UP! (1=dang chay)
 echo Cloudflare tunnel    : !TUN_UP! (1=dang chay)
+if "!INTERACTIVE!"=="1" (
+  pause
+  goto menu
+)
+exit /b 0
+
+:do_info
+call :get_public
+call :get_token
+echo.
+if defined PUB (echo Dia chi cho Gemini : !PUB!/mcp) else (echo Dia chi cho Gemini : chua cau hinh MCP_PUBLIC_HOST)
+if defined TOK (echo Dashboard          : http://127.0.0.1:8099/?token=!TOK!) else (echo Dashboard          : chua co token - mo Dashboard.bat mot lan)
+echo.
+if defined PUB (
+  echo !PUB!/mcp | clip
+  echo Da copy dia chi Gemini vao clipboard.
+)
+if "!INTERACTIVE!"=="1" (
+  pause
+  goto menu
+)
 exit /b 0
 
 :do_start
@@ -85,4 +134,36 @@ exit /b 0
 :do_roots
 call "%~dp0Roots.bat"
 if "!INTERACTIVE!"=="1" goto menu
+exit /b 0
+
+:do_inbox
+set "TAB=inbox"
+goto open_tab
+
+:do_packer
+set "TAB=packer"
+goto open_tab
+
+:open_tab
+call :probe_dash
+if "!DASH_UP!"=="0" (
+  start "MCP Dashboard" /min cmd /c ""%~dp0Dashboard.bat" --no-open"
+  for /l %%I in (1,1,20) do (
+    call :probe_dash
+    if "!DASH_UP!"=="1" goto tab_ready
+    ping -n 2 127.0.0.1 >nul
+  )
+)
+:tab_ready
+call :get_token
+if defined TOK (
+  start "" "http://127.0.0.1:8099/?token=!TOK!&tab=!TAB!"
+) else (
+  echo Chua co dashboard_token - hay mo Dashboard.bat mot lan.
+)
+if "!INTERACTIVE!"=="1" (
+  echo Da mo tab !TAB! trong trinh duyet.
+  ping -n 3 127.0.0.1 >nul
+  goto menu
+)
 exit /b 0

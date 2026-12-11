@@ -495,8 +495,10 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
     try {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
         if (queryToken) {
+          const tab = String(url.searchParams.get('tab') || '').toLowerCase();
+          const safeTab = ['mcp', 'packer', 'inbox'].includes(tab) ? tab : '';
           res.writeHead(302, {
-            Location: '/',
+            Location: safeTab ? `/?tab=${safeTab}` : '/',
             'Cache-Control': 'no-store'
           });
           res.end();
