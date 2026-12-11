@@ -294,6 +294,7 @@ Chi tiết: [SECURITY.md](SECURITY.md).
 | Tắt MCP + tunnel | `Stop-MCP.bat` (chỉ tiến trình của repo) |
 | Thêm/xoá thư mục | `Roots.bat` hoặc `manage_roots.py` |
 | Dashboard | `Dashboard.bat` |
+| **Một cửa sổ cho tất cả** | `MCP.bat` — menu 1 Bật / 2 Tắt / 3 Dashboard / 4 Thư mục / 5 Làm mới; gọi trực tiếp bằng `MCP.bat start\|stop\|dashboard\|roots\|status` |
 | Log | `runtime_data/logs/packer-*.jsonl` (dashboard đọc cả `bridge-*.jsonl` cũ) |
 
 Biến môi trường chính:
