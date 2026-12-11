@@ -1,4 +1,5 @@
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -184,11 +185,73 @@ INBOX_DIR = _resolve_inbox_dir()
 
 def _slugify_title(title: str) -> str:
     """Bo dau, chi giu [a-z0-9-], toi da 40 ky tu; khong bao gio chua '/' hay '..'."""
-    normalized = unicodedata.normalize("NFKD", title)
+    # 'đ' khong tach duoc bang NFKD nen phai thay truoc.
+    text = str(title or "").replace("đ", "d").replace("Đ", "D")
+    normalized = unicodedata.normalize("NFKD", text)
     ascii_text = normalized.encode("ascii", "ignore").decode("ascii").lower()
     slug = re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
     slug = slug[:40].strip("-")
     return slug or "task"
+
+
+INBOX_META_PREFIX = "<!-- inbox-meta: "
+INBOX_DEDUPE_WINDOW_SECONDS = 60
+INBOX_DEDUPE_TITLE_SECONDS = 30
+INBOX_DEDUPE_TITLE_RATIO = 0.7
+
+
+def _read_inbox_meta(path: Path) -> Optional[dict]:
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            first = fh.readline().rstrip("\r\n")
+        if not first.startswith(INBOX_META_PREFIX) or not first.endswith(" -->"):
+            return None
+        return json.loads(first[len(INBOX_META_PREFIX):-len(" -->")])
+    except (OSError, ValueError):
+        return None
+
+
+def _title_words(value) -> set[str]:
+    text = str(value or "").replace("đ", "d").replace("Đ", "D")
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return {w for w in re.split(r"[^a-z0-9]+", ascii_text.lower()) if w}
+
+
+def _dice_coefficient(a: set[str], b: set[str]) -> float:
+    if not a or not b:
+        return 0.0
+    return 2 * len(a & b) / (len(a) + len(b))
+
+
+def _find_recent_duplicate(clean_title: str, clean_content: str, clean_project: str, now: datetime):
+    """Tra ve (path, meta) cua muc pending trung, trong 60s gan nhat cung project."""
+    content_hash = hashlib.sha256(clean_content.encode("utf-8")).hexdigest()
+    words = _title_words(clean_title)
+
+    for path in INBOX_DIR.glob("*.md"):
+        meta = _read_inbox_meta(path)
+        if not meta or meta.get("status") != "pending":
+            continue
+        if str(meta.get("project") or "") != clean_project:
+            continue
+        try:
+            created = datetime.fromisoformat(str(meta.get("createdAt") or ""))
+        except ValueError:
+            continue
+        age = (now - created).total_seconds()
+        if age < -5 or age > INBOX_DEDUPE_WINDOW_SECONDS:
+            continue
+        try:
+            body = path.read_text(encoding="utf-8").split("\n\n", 1)[1].strip()
+        except (OSError, IndexError):
+            continue
+        if hashlib.sha256(body.encode("utf-8")).hexdigest() == content_hash:
+            return path, meta
+        if age <= INBOX_DEDUPE_TITLE_SECONDS and _dice_coefficient(
+            words, _title_words(meta.get("title"))
+        ) >= INBOX_DEDUPE_TITLE_RATIO:
+            return path, meta
+    return None
 
 
 def _is_blocked_file(path: Path) -> bool:
@@ -679,10 +742,24 @@ def submit_task_spec(title: str, content: str, project: str = "") -> dict:
         raise ValueError(f"project toi da {INBOX_MAX_PROJECT_CHARS} ky tu")
 
     INBOX_DIR.mkdir(parents=True, exist_ok=True)
+    now = datetime.now()
+
+    duplicate = _find_recent_duplicate(clean_title, clean_content, clean_project, now)
+    if duplicate:
+        path, meta = duplicate
+        return {
+            "ok": True,
+            "id": path.stem,
+            "title": str(meta.get("title") or clean_title),
+            "project": str(meta.get("project") or clean_project),
+            "bytes": body_bytes,
+            "status": "pending",
+            "deduplicated": True,
+        }
+
     if sum(1 for _ in INBOX_DIR.glob("*.md")) >= INBOX_MAX_ITEMS:
         raise ValueError("Inbox da day (toi da 100 muc). Hay don bot tren Dashboard.")
 
-    now = datetime.now()
     task_id = f"{now:%Y%m%d-%H%M%S}-{_slugify_title(clean_title)}-{secrets.token_hex(2)}"
     meta = {
         "id": task_id,

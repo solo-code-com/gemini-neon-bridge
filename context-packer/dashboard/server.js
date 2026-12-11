@@ -694,6 +694,20 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
           json(200, { ok: true, id });
           return;
         }
+
+        if (url.pathname === '/api/inbox/clear-done') {
+          let deleted = 0;
+          for (const item of readInboxItems()) {
+            if (item.status !== 'done') continue;
+            try {
+              fs.unlinkSync(path.join(INBOX_DIR, `${item.id}.md`));
+              deleted += 1;
+            } catch (_) { /* file bi xoa boi tien trinh khac: bo qua */ }
+          }
+          log.info('inbox.clear_done', { deleted });
+          json(200, { ok: true, deleted });
+          return;
+        }
       }
 
       json(404, { error: 'khong co endpoint' });

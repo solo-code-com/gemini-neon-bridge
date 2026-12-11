@@ -511,6 +511,48 @@ test('I.4 /api/inbox chặn thiếu token và Origin lạ', async () => {
   }
 });
 
+test('I.5 /api/inbox/clear-done chỉ xoá mục done, giữ pending', async () => {
+  const { server, port } = await startServer();
+  try {
+    const dir = dash.INBOX_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    const pendingId = '20261211-160000-keep-pending-aaaa';
+    const doneId = '20261211-160100-drop-done-bbbb';
+    writeInboxItem(dir, { id: pendingId, title: 'Giữ', createdAt: '2026-12-11T16:00:00', content: 'p' });
+    writeInboxItem(dir, { id: doneId, title: 'Xoá', createdAt: '2026-12-11T16:01:00', status: 'done', content: 'd' });
+
+    const res = await postJson(port, '/api/inbox/clear-done', {});
+    assert.strictEqual(res.status, 200, res.body);
+    const data = JSON.parse(res.body);
+    assert.strictEqual(data.ok, true);
+    assert.strictEqual(data.deleted, 1);
+
+    assert.strictEqual(fs.existsSync(path.join(dir, `${doneId}.md`)), false);
+    assert.strictEqual(fs.existsSync(path.join(dir, `${pendingId}.md`)), true);
+
+    const list = JSON.parse((await request({ port, pathName: `/api/inbox?token=${TOKEN}` })).body);
+    assert.deepStrictEqual(list.items.map((i) => i.id), [pendingId]);
+  } finally {
+    server.close();
+  }
+});
+
+test('I.6 /api/inbox/clear-done chặn thiếu token', async () => {
+  const { server, port } = await startServer();
+  try {
+    const res = await request({
+      port,
+      method: 'POST',
+      pathName: '/api/inbox/clear-done',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.strictEqual(res.status, 403);
+  } finally {
+    server.close();
+  }
+});
+
 // ------------------------------------------- polish: id, browse, hand-off
 test('R.1 /api/inbox dùng id theo tên file, bỏ qua meta.id lệch', async () => {
   const { server, port } = await startServer();
@@ -585,4 +627,7 @@ test('R.3 index.html có nút Browse và Inbox-to-Packer', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'index.html'), 'utf8');
   assert.match(html, /id="browseRoot"/);
   assert.match(html, /id="inboxToPacker"/);
+  assert.match(html, /id="inboxClearDone"/);
+  assert.match(html, /Thao tác/);
+  assert.match(html, /Chờ giao/);
 });

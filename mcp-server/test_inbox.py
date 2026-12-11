@@ -134,6 +134,39 @@ def test_gioi_han_100_muc(inbox):
         _submit("T", "noi dung")
 
 
+# ------------------------------------------------------------ dedupe
+def test_slug_giu_chu_d(inbox):
+    res = _submit("Đổi tên mặc định", "noi dung")
+    assert "doi-ten-mac-dinh" in res["id"]
+
+
+def test_dedupe_cung_noi_dung_trong_60_giay(inbox):
+    first = _submit("Task A", "noi dung giong het", "p")
+    second = _submit("Task B", "noi dung giong het", "p")
+
+    assert second.get("deduplicated") is True
+    assert second["id"] == first["id"]
+    assert len(list(inbox.glob("*.md"))) == 1
+
+
+def test_dedupe_tieu_de_gan_giong_trong_30_giay(inbox):
+    first = _submit("Đổi tên mặc định", "noi dung A", "p")
+    second = _submit("Đổi tên mặc định toàn repo", "noi dung B", "p")
+
+    assert second.get("deduplicated") is True
+    assert second["id"] == first["id"]
+    assert len(list(inbox.glob("*.md"))) == 1
+
+
+def test_dedupe_khong_ap_dung_khac_project(inbox):
+    first = _submit("Cung tieu de", "cung noi dung", "p1")
+    second = _submit("Cung tieu de", "cung noi dung", "p2")
+
+    assert not second.get("deduplicated")
+    assert first["id"] != second["id"]
+    assert len(list(inbox.glob("*.md"))) == 2
+
+
 # ------------------------------------------------------------- annotations
 def test_annotation_read_only_false():
     """Gemini phai thay tool ghi de hoi xac nhan."""

@@ -114,6 +114,15 @@
     background: #1a1f27; border: 1px solid var(--line); color: var(--muted); font-size: 12px;
   }
   a { color: var(--accent); }
+  .inbox-actions { white-space: nowrap; }
+  .inbox-actions button { padding: 3px 8px; font-size: 11.5px; margin-right: 4px; }
+  @media (min-width: 960px) {
+    #tab-inbox .inbox-layout {
+      display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+      gap: 16px; align-items: start;
+    }
+    #tab-inbox .inbox-layout > section { margin-bottom: 0; }
+  }
 </style>
 </head>
 <body>
@@ -276,20 +285,23 @@
   </div>
 
   <div id="tab-inbox" class="tab-panel hidden">
+    <div class="banner">Quy trình: 1. Copy đề bài → 2. Dán cho AI local → 3. Bấm “Xong” để ẩn khỏi hàng chờ.</div>
+    <div class="inbox-layout">
     <section>
       <h2>Task Inbox</h2>
       <div class="body">
         <div class="row">
           <select id="inboxFilter">
-            <option value="pending">Chờ xử lý</option>
+            <option value="pending">Chờ giao</option>
             <option value="done">Đã xong</option>
             <option value="all">Tất cả</option>
           </select>
           <button id="inboxRefresh">Làm mới</button>
+          <button class="danger" id="inboxClearDone">Dọn mục đã xong</button>
           <span class="muted" id="inboxMsg"></span>
         </div>
         <table id="inboxTable" style="margin-top:12px">
-          <thead><tr><th>Tiêu đề</th><th>Project</th><th>Thời gian</th><th>Trạng thái</th></tr></thead>
+          <thead><tr><th>Tiêu đề</th><th>Project</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
           <tbody></tbody>
         </table>
         <div class="muted" id="inboxEmpty" style="margin-top:8px"></div>
@@ -309,6 +321,7 @@
         <textarea id="inboxContent" rows="18" readonly placeholder="Chọn một đề bài ở danh sách phía trên…"></textarea>
       </div>
     </section>
+    </div>
   </div>
 </main>
 
@@ -675,25 +688,53 @@
     badge.classList.toggle('hidden', pending === 0);
   }
 
+  function formatInboxTime(iso) {
+    if (!iso) return { text: '—', full: '' };
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return { text: iso, full: iso };
+    const now = new Date();
+    const sameDay = date.getFullYear() === now.getFullYear()
+      && date.getMonth() === now.getMonth()
+      && date.getDate() === now.getDate();
+    const hhmm = date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    const full = date.toLocaleString('vi-VN');
+    return { text: sameDay ? `${hhmm} · Hôm nay` : full, full };
+  }
+
+  function statusLabel(status) {
+    return status === 'pending' ? 'Chờ giao' : 'Đã xong';
+  }
+
+  function clearInboxDetail() {
+    inboxSelected = null;
+    $('inboxContent').value = '';
+    $('inboxMeta').textContent = '';
+    updateInboxButtons();
+  }
+
   function renderInbox() {
     const body = $('inboxTable').querySelector('tbody');
-    body.innerHTML = inboxItems.map((item) => `
+    body.innerHTML = inboxItems.map((item) => {
+      const when = formatInboxTime(item.createdAt);
+      return `
       <tr data-inbox-id="${esc(item.id)}" style="cursor:pointer"
           class="${inboxSelected && inboxSelected.id === item.id ? 'selected-row' : ''}">
         <td>${esc(item.title)}</td>
         <td class="muted">${item.project ? `<span class="tag">${esc(item.project)}</span>` : '—'}</td>
-        <td class="muted mono">${item.createdAt ? esc(new Date(item.createdAt).toLocaleString('vi-VN')) : '—'}</td>
-        <td><span class="tag ${item.status === 'pending' ? 'warn' : 'ok'}">${item.status === 'pending' ? 'chờ' : 'xong'}</span></td>
-      </tr>
-    `).join('');
+        <td class="muted mono" title="${esc(when.full)}">${esc(when.text)}</td>
+        <td><span class="tag ${item.status === 'pending' ? 'warn' : 'ok'}">${statusLabel(item.status)}</span></td>
+        <td class="inbox-actions">
+          <button class="ghost" data-inbox-act="copy" data-id="${esc(item.id)}">Copy</button>
+          <button class="ghost" data-inbox-act="toggle" data-id="${esc(item.id)}">${item.status === 'pending' ? 'Xong' : 'Mở lại'}</button>
+          <button class="ghost danger" data-inbox-act="delete" data-id="${esc(item.id)}">Xoá</button>
+        </td>
+      </tr>`;
+    }).join('');
 
     $('inboxEmpty').textContent = inboxItems.length ? '' : 'Không có đề bài nào.';
     if (!inboxSelected && inboxItems.length) selectInbox(inboxItems[0].id);
     if (inboxSelected && !inboxItems.some((i) => i.id === inboxSelected.id)) {
-      inboxSelected = null;
-      $('inboxContent').value = '';
-      $('inboxMeta').textContent = '';
-      updateInboxButtons();
+      clearInboxDetail();
     }
   }
 
@@ -734,13 +775,18 @@
     }
   }
 
-  async function inboxToggle() {
-    if (!inboxSelected) return;
-    const next = inboxSelected.status === 'pending' ? 'done' : 'pending';
+  function itemById(id) {
+    return inboxItems.find((i) => i.id === id) || null;
+  }
+
+  async function inboxToggleId(id) {
+    const item = itemById(id);
+    if (!item) return;
+    const next = item.status === 'pending' ? 'done' : 'pending';
     try {
       await api('/api/inbox/status', {
         method: 'POST',
-        body: JSON.stringify({ id: inboxSelected.id, status: next })
+        body: JSON.stringify({ id, status: next })
       });
       toast(next === 'done' ? 'Đã đánh dấu xong' : 'Đã mở lại');
       await fetchInbox();
@@ -750,19 +796,17 @@
     }
   }
 
-  async function inboxDelete() {
-    if (!inboxSelected) return;
-    if (!confirm('Xoá đề bài này khỏi Inbox?')) return;
+  async function inboxDeleteId(id) {
+    const item = itemById(id);
+    if (!item) return;
+    if (!confirm(`Xoá "${item.title}" khỏi Inbox?`)) return;
     try {
       await api('/api/inbox/delete', {
         method: 'POST',
-        body: JSON.stringify({ id: inboxSelected.id })
+        body: JSON.stringify({ id })
       });
       toast('Đã xoá');
-      inboxSelected = null;
-      $('inboxContent').value = '';
-      $('inboxMeta').textContent = '';
-      updateInboxButtons();
+      if (inboxSelected && inboxSelected.id === id) clearInboxDetail();
       await fetchInbox();
       loadStatus();
     } catch (err) {
@@ -770,10 +814,35 @@
     }
   }
 
-  async function inboxCopy() {
-    if (!inboxSelected) return;
-    const ok = await copyText(inboxSelected.content);
-    toast(ok ? 'Đã copy đề bài — dán cho IDE Agent' : 'Không copy được — chọn và Ctrl+C');
+  async function inboxCopyId(id) {
+    const item = itemById(id);
+    if (!item) return;
+    const ok = await copyText(item.content);
+    toast(ok ? 'Đã copy đề bài — dán cho AI local' : 'Không copy được — chọn và Ctrl+C');
+  }
+
+  async function inboxClearDone() {
+    if (!confirm('Xoá tất cả mục đã xong khỏi Inbox?')) return;
+    try {
+      const res = await api('/api/inbox/clear-done', { method: 'POST', body: '{}' });
+      toast(`Đã xoá ${res.deleted} mục đã xong`);
+      await fetchInbox();
+      loadStatus();
+    } catch (err) {
+      toast('Lỗi: ' + err.message);
+    }
+  }
+
+  function inboxToggle() {
+    if (inboxSelected) return inboxToggleId(inboxSelected.id);
+  }
+
+  function inboxDelete() {
+    if (inboxSelected) return inboxDeleteId(inboxSelected.id);
+  }
+
+  function inboxCopy() {
+    if (inboxSelected) return inboxCopyId(inboxSelected.id);
   }
 
   function inboxToPacker() {
@@ -819,6 +888,16 @@
     if (action) return mutate(action);
     const remove = e.target.getAttribute && e.target.getAttribute('data-remove');
     if (remove) return removeRoot(remove);
+    const inboxAct = e.target.closest && e.target.closest('[data-inbox-act]');
+    if (inboxAct) {
+      e.stopPropagation();
+      const id = inboxAct.getAttribute('data-id');
+      const act = inboxAct.getAttribute('data-inbox-act');
+      if (act === 'copy') return inboxCopyId(id);
+      if (act === 'toggle') return inboxToggleId(id);
+      if (act === 'delete') return inboxDeleteId(id);
+      return undefined;
+    }
     const inboxRow = e.target.closest && e.target.closest('[data-inbox-id]');
     if (inboxRow) return selectInbox(inboxRow.getAttribute('data-inbox-id'));
   });
@@ -850,6 +929,7 @@
   });
 
   $('inboxRefresh').addEventListener('click', fetchInbox);
+  $('inboxClearDone').addEventListener('click', inboxClearDone);
   $('inboxFilter').addEventListener('change', () => { inboxSelected = null; fetchInbox(); });
   $('inboxToggle').addEventListener('click', inboxToggle);
   $('inboxDelete').addEventListener('click', inboxDelete);
