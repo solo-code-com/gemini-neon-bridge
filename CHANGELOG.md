@@ -4,6 +4,40 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và
 [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-11
+
+### Added
+
+- **Solo-Code Harness aware:** `harnessDetector` đọc `.harness.lock`/`.harness-tier`,
+  chèn `<HARNESS_CONTEXT>` (boundary dirs + rule Scope Fence) vào prompt, badge
+  `Harness vX (tier)` trên dashboard. Inbox có nút xuất đề bài thành
+  `.gemini/antigravity/handoff/inbox/<slug>-plan.md` (không ghi đè, kiểm realpath).
+- **Task Inbox nâng cao:** dedupe submit trong 60s (hash nội dung) và 30s (tiêu
+  đề gần giống), `clear-done`, cột Thao tác, nhãn “Chờ giao/Đã xong”, thời gian
+  gọn, layout 2 cột.
+- **Dashboard thân thiện:** hero trạng thái 1 câu, tab đánh số theo việc, thông
+  số/log trong `<details>`, nút copy địa chỉ kết nối, `?tab=inbox|packer`.
+- **CLI `MCP.bat`:** menu 1–10 (bật/tắt, dashboard, thư mục, địa chỉ+token,
+  Inbox, Packer, dọn client, mở cửa sổ liên kết) + gọi trực tiếp
+  `start|stop|dashboard|roots|status|info|inbox|packer|clean-clients|enroll`.
+- **Nhãn tài khoản + quota thủ công:** bảng “Tài khoản Gemini” (email do người
+  dùng đặt, quota ok/limited, giờ reset) lưu `runtime_data/accounts.json`.
+- **Quản lý OAuth:** `manage_auth.py list|cleanup` (hết hạn, prefix, mồ côi,
+  `--keep-newest N`), `MCP_OAUTH_MAX_CLIENTS`.
+
+### Security
+
+- Enrollment: sau client đầu, `/register` đóng; mở 10 phút bằng `MCP.bat 10`;
+  refresh token TTL 30 ngày (`MCP_OAUTH_REFRESH_TTL_DAYS`).
+- `MCP_AUTH_MODE=oauth` fail-closed; `runtime_data/` bị chặn khỏi MCP; blocklist
+  mở rộng + symlink resolve; roots denylist; git tắt fsmonitor/ext-diff/pager.
+- Dashboard: 302 xoá `?token=` + cookie HttpOnly, CSP, `X-Frame-Options`, POST
+  cần token/Origin; handoff kiểm realpath.
+
+### Changed
+
+- CI dùng actions v7; node 20/22 và Python 3.11–3.13.
+
 ## [2.1.0] - 2026-12-11
 
 ### Added

@@ -241,6 +241,7 @@ Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy �
 │   ├── oauth_provider.py  # OAuth 2.1 + PKCE + DCR, state lưu file
 │   ├── roots_config.py    # đọc/ghi roots.json
 │   ├── manage_roots.py    # CLI thêm/xoá thư mục
+│   ├── manage_auth.py     # CLI dọn client/token OAuth
 │   ├── smoke_oauth.py     # test end-to-end qua domain
 │   ├── test_*.py
 │   └── .env.local         # token tunnel, host, port (gitignore)
@@ -253,7 +254,7 @@ Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy �
 │   └── test/              # packer + dashboard tests
 ├── skill/dialectic-review/SKILL.md
 ├── Start-MCP.bat  Stop-MCP.bat  Roots.bat  Dashboard.bat
-└── runtime_data/          # inbox, turns, ledger, log, pid, token (gitignore)
+└── runtime_data/          # inbox, turns, ledger, log, pid, token, accounts.json (gitignore)
 ```
 
 ---
@@ -294,7 +295,7 @@ Chi tiết: [SECURITY.md](SECURITY.md).
 | Tắt MCP + tunnel | `Stop-MCP.bat` (chỉ tiến trình của repo) |
 | Thêm/xoá thư mục | `Roots.bat` hoặc `manage_roots.py` |
 | Dashboard | `Dashboard.bat` |
-| **Một cửa sổ cho tất cả** | `MCP.bat` — menu 1 Bật / 2 Tắt / 3 Dashboard / 4 Thư mục / 5 Làm mới / 6 Địa chỉ + token / 7 Inbox / 8 Gửi yêu cầu / 9 Dọn client rác; gọi trực tiếp `MCP.bat start\|stop\|dashboard\|roots\|status\|info\|inbox\|packer\|clean-clients` |
+| **Một cửa sổ cho tất cả** | `MCP.bat` — menu 1 Bật / 2 Tắt / 3 Dashboard / 4 Thư mục / 5 Làm mới / 6 Địa chỉ + token / 7 Inbox / 8 Gửi yêu cầu / 9 Dọn client rác / 10 Mở cửa sổ liên kết; gọi trực tiếp `MCP.bat start\|stop\|dashboard\|roots\|status\|info\|inbox\|packer\|clean-clients\|enroll` |
 | **Dọn client OAuth** | `MCP.bat 9` (tự dừng – dọn – bật lại) hoặc `mcp-server\.venv\Scripts\python.exe mcp-server\manage_auth.py cleanup --drop-prefix neon- --keep-newest 2` khi server đã tắt |
 | **Mở đúng tab Dashboard** | `http://127.0.0.1:8099/?tab=packer` hoặc `?tab=inbox` (kèm `?token=` nếu chưa có cookie); tab lạ bị bỏ qua |
 | Log | `runtime_data/logs/packer-*.jsonl` (dashboard đọc cả `bridge-*.jsonl` cũ) |
