@@ -35,6 +35,11 @@ if not exist "%PY%" (
 
 if not exist "!PID_DIR!" mkdir "!PID_DIR!"
 
+REM --- Khoa quyen file trang thai/secret tren Windows (NTFS ACL) ---
+for %%F in ("%MCP_DIR%\.oauth_state.json" "%MCP_DIR%\.secret_key" "!PID_DIR!\dashboard_token") do (
+  if exist %%F icacls %%F /inheritance:r /grant:r "%USERNAME%:F" >nul 2>&1
+)
+
 echo ============================================================
 echo   SOLO-CODE-READLOCAL MCP  -  !MCP_PUBLIC_HOST!
 echo ============================================================
@@ -59,8 +64,10 @@ if errorlevel 1 (
     powershell -NoProfile -Command "$p = Start-Process -FilePath '!CLOUDFLARED!' -ArgumentList @('tunnel','--config','!CFG!','run') -WindowStyle Minimized -PassThru; Set-Content -Path '!PID_DIR!\tunnel.pid' -Value $p.Id"
   ) else (
     if defined CF_TUNNEL_TOKEN (
-      echo [2/2] Khong thay file cau hinh, chay bang token...
-      powershell -NoProfile -Command "$p = Start-Process -FilePath '!CLOUDFLARED!' -ArgumentList @('tunnel','run','--token','!CF_TUNNEL_TOKEN!') -WindowStyle Minimized -PassThru; Set-Content -Path '!PID_DIR!\tunnel.pid' -Value $p.Id"
+      echo [2/2] Khong thay file cau hinh, chay bang token qua bien moi truong...
+      set "TUNNEL_TOKEN=!CF_TUNNEL_TOKEN!"
+      powershell -NoProfile -Command "$p = Start-Process -FilePath '!CLOUDFLARED!' -ArgumentList @('tunnel','run') -WindowStyle Minimized -PassThru; Set-Content -Path '!PID_DIR!\tunnel.pid' -Value $p.Id"
+      set "TUNNEL_TOKEN="
     ) else (
       echo [CANH BAO] Khong co tunnel config lan token: chi chay noi bo.
     )
