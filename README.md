@@ -161,6 +161,30 @@ Nếu `cloudflared tunnel login` báo `Failed to fetch resource` và không tạ
 - Shortcut ngoài Desktop: **Start MCP (LocalReadOnly)** / **Stop MCP (LocalReadOnly)**.
 - Nếu health báo `[X]`: mở 2 cửa sổ thu nhỏ để xem lỗi, hoặc kiểm tra DNS + Bot Fight Mode.
 
+### Bước 7: Thêm thư mục được đọc (không cần restart)
+
+Mặc định chỉ có 2 root: `workspace` và `projects`. Thêm thư mục khác theo 2 cách:
+
+**Cách 1 — click:** chạy `Roots.bat` → `1` (Thêm) → nhập alias (vd `docs`) → chọn thư mục trong hộp thoại.
+
+**Cách 2 — CLI:**
+```powershell
+mcp-server\.venv\Scripts\python.exe mcp-server\manage_roots.py add docs "D:\Tailieu"
+mcp-server\.venv\Scripts\python.exe mcp-server\manage_roots.py list
+mcp-server\.venv\Scripts\python.exe mcp-server\manage_roots.py remove docs
+```
+
+Lệnh ghi vào `mcp-server/roots.json` (đã gitignore):
+```json
+{ "docs": "D:\\Tailieu" }
+```
+
+Server **tự nạp lại khi file đổi** (theo mtime) — thêm/xoá xong gọi tool là thấy ngay, không phải Stop/Start. Nếu file JSON hỏng, server giữ cấu hình tốt gần nhất thay vì mất quyền.
+
+Điều kiện: đường dẫn **tuyệt đối**, thư mục **tồn tại**, **không** phải gốc ổ đĩa (`C:\`, `D:\`), alias dạng `[a-z][a-z0-9_-]*`, không trùng `workspace`/`projects`.
+
+> Bảo mật: **không có tool MCP nào thêm được root**. Model chỉ đọc; quyền cấp thêm thuộc về người dùng trên máy (file `roots.json` + `manage_roots.py`).
+
 ---
 
 ## Phần 3: Cài Đặt Cầu Nối `/neon` & Zero-CDP Extension (Tuỳ Chọn Cho IDE)

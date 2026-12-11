@@ -8,12 +8,47 @@ from typing import Optional
 
 from fastmcp import FastMCP
 
+import roots_config
+
 # === CHỈNH SỬA DANH SÁCH THƯ MỤC ĐƯỢC PHÉP ĐỌC TẠI ĐÂY ===
 # Lưu ý bảo mật: Chỉ trỏ vào thư mục dự án cụ thể, TUYỆT ĐỐI KHÔNG trỏ vào gốc C:\ hoặc D:\
+# Thư mục thêm sau này nên khai báo trong roots.json (xem manage_roots.py),
+# file đó được nạp lại khi thay đổi nên không cần restart server.
 ALLOWED_DIRS: dict[str, Path] = {
     "workspace": Path(__file__).parent / "workspace",
     "projects": Path(r"F:\Project\chat_gemini"),
 }
+
+# roots.json: máy nào cũng khác nhau nên file này bị gitignore.
+ROOTS_FILE = roots_config.ROOTS_FILE
+_ROOTS_CACHE: dict = {"mtime": object(), "aliases": set()}
+
+
+def _reload_user_roots() -> None:
+    """Nạp lại roots.json khi mtime đổi.
+
+    - File không tồn tại: xoá các alias từng nạp từ file (giữ root mặc định).
+    - File hỏng/JSON sai: giữ nguyên cấu hình tốt gần nhất, không làm sập server.
+    - Chỉ động vào alias do file quản lý, không đụng "workspace"/"projects".
+    """
+    try:
+        mtime = ROOTS_FILE.stat().st_mtime_ns
+    except OSError:
+        mtime = None
+    if mtime == _ROOTS_CACHE["mtime"]:
+        return
+    _ROOTS_CACHE["mtime"] = mtime
+
+    roots, errors = roots_config.load(ROOTS_FILE)
+    for message in errors:
+        print(f"[roots] {message}")
+    if errors and not roots and _ROOTS_CACHE["aliases"]:
+        return  # file vừa bị sửa hỏng: giữ cấu hình cũ thay vì xoá sạch
+
+    for alias in _ROOTS_CACHE["aliases"] - set(roots):
+        ALLOWED_DIRS.pop(alias, None)
+    ALLOWED_DIRS.update(roots)
+    _ROOTS_CACHE["aliases"] = set(roots)
 
 # Đường dẫn gốc thư mục trên domain Cloudflare Tunnel của bạn (chỉ dùng để hiển thị log hướng dẫn)
 PUBLIC_MCP_HOST = os.environ.get("MCP_PUBLIC_HOST", "https://mcp.your-domain.example")
@@ -129,13 +164,14 @@ def _read_text_capped(path: Path) -> str:
     data = path.read_bytes()
     if len(data) > MAX_BYTES:
         return (
-            data[:MAX_BYTES].decode("utf-8", errors="replace")
+            data[:MAX_BYTES].decode("utf-8-sig", errors="replace")
             + "\n\n[...Da cat bot vi vuot qua 100 KB. Hay dung read_file_lines(root, rel_path, start_line, end_line) de doc tiep tung doan!]"
         )
-    return data.decode("utf-8", errors="replace")
+    return data.decode("utf-8-sig", errors="replace")
 
 
 def _get_root(root: str) -> Path:
+    _reload_user_roots()
     if root not in ALLOWED_DIRS:
         valid = ", ".join(ALLOWED_DIRS.keys())
         raise ValueError(f"Thu muc goc '{root}' khong hop le. Cac muc cho phep: {valid}")
@@ -158,6 +194,7 @@ def _safe_path(root: str, rel_path: str) -> Path:
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def list_roots() -> dict[str, str]:
     """Liet ke danh sach cac thu muc goc (alias) duoc phep doc tren may."""
+    _reload_user_roots()
     return {
         alias: ("OK" if path.exists() else "KHONG TON TAI")
         for alias, path in ALLOWED_DIRS.items()
@@ -230,7 +267,7 @@ def _read_numbered_slice(
         raise ValueError("Tep nhi phan khong ho tro doc van ban.")
 
     size_bytes = target.stat().st_size
-    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = target.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     total = len(lines)
     if total == 0:
         return f"[File: {rel_path} | 0 lines | {size_bytes} bytes]\n(empty file)"
@@ -343,7 +380,7 @@ def list_symbols(root: str = "projects", rel_path: str = "", include_private_fn:
         raise ValueError("Tep nhi phan khong ho tro trich ky hieu.")
 
     size_bytes = target.stat().st_size
-    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = target.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     suffix = target.suffix.lower()
     symbols: list[dict[str, object]] = []
 
@@ -437,7 +474,7 @@ def search_code(
             continue
         rel = str(resolved.relative_to(base)).replace("\\", "/")
         try:
-            text_lines = resolved.read_text(encoding="utf-8", errors="replace").splitlines()
+            text_lines = resolved.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         except OSError:
             continue
         for idx, line in enumerate(text_lines, start=1):
@@ -529,12 +566,14 @@ def git_audit(
 
 if __name__ == "__main__":
     ALLOWED_DIRS["workspace"].mkdir(parents=True, exist_ok=True)
+    _reload_user_roots()
     secret_path = f"/mcp-{SECRET_TOKEN}"
     print("=" * 60)
     print("Cac thu muc duoc cap quyen (Read-Only):")
     for alias, path in ALLOWED_DIRS.items():
         status = "OK" if path.exists() else "CHUA TON TAI"
         print(f"  - {alias}: {path} [{status}]")
+    print(f"  (them/xoa: python manage_roots.py add|remove ... -> {ROOTS_FILE})")
     print(f"Che do xac thuc: {AUTH_MODE}")
     if AUTH_PROVIDER:
         print(f"URL gan vao Gemini Web: {PUBLIC_MCP_HOST.rstrip('/')}{MCP_PATH}")

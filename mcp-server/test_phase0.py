@@ -131,6 +131,16 @@ def test_tep_json_thuong_van_doc_duoc(tmp_path, monkeypatch):
     assert m._safe_path("workspace", "notes.json").name == "notes.json"
 
 
+def test_read_file_bo_bom_utf8(tmp_path, monkeypatch):
+    """Notepad/PowerShell thuong ghi BOM; model khong nen thay ky tu \\ufeff."""
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "bom.txt").write_bytes("Xin chao".encode("utf-8-sig"))
+
+    out = _raw(m.read_file)("workspace", "bom.txt")
+    assert not out.startswith("\ufeff")
+    assert out.startswith("Xin chao")
+
+
 # ------------------------------------- regression: git ref khong bi injection
 @pytest.mark.parametrize("bad", ["main; rm -rf /", "--upload-pack=evil", "a b", "`id`"])
 def test_git_ref_regex_chan_injection(bad):
