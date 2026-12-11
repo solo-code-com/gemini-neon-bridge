@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
 const { DATA_ROOT, EXTENSION_DIR } = require('./modules/paths');
 const { AccountPoolManager } = require('./modules/AccountPoolManager');
 const { QuotaTelemetryEngine } = require('./modules/QuotaTelemetryEngine');
 const { BridgeOrchestrator } = require('./modules/BridgeOrchestrator');
 const { findChromeExecutable, isExtensionInstalledInProfile } = require('./modules/ExtensionTransport');
+const platform = require('./modules/platform');
 
 function parseArgs(argv) {
   const opts = {
@@ -82,13 +82,13 @@ async function runLoginMode(profileIndex) {
   if (!prof) { console.error(`Profile ${profileIndex} not found`); process.exit(1); }
   fs.mkdirSync(prof.profileDir, { recursive: true });
   pool.cleanZombieLocks(prof.profileDir);
-  const chromeExe = findChromeExecutable() || 'chrome.exe';
+  const chromeExe = findChromeExecutable() || platform.chromeCandidates()[0];
   const launchCmd = `"${chromeExe}" --user-data-dir="${prof.profileDir}" https://gemini.google.com/app`;
-  try { execSync(`powershell -NoProfile -Command "Set-Clipboard -Value '${launchCmd.replace(/'/g, "''")}'"`, { stdio: 'ignore' }); } catch (_) {}
+  const copied = platform.copyToClipboard(launchCmd);
   console.log('='.repeat(72));
   console.log(`[NEON BRIDGE - LOGIN PROFILE ${profileIndex}]`);
   console.log(`Profile Dir : ${prof.profileDir}`);
-  console.log(`Launch Cmd  : ${launchCmd} (copied to clipboard on Windows)`);
+  console.log(`Launch Cmd  : ${launchCmd}${copied ? ' (copied to clipboard)' : ''}`);
   console.log('1. Run the command above and sign in to Google Pro.');
   console.log('2. Close Chrome when done.');
   console.log(`3. Verify: node neon-bridge.js --check-auth ${profileIndex}`);
@@ -101,13 +101,13 @@ async function runInstallExtension(profileIndex) {
   if (!prof) { console.error(`Profile ${profileIndex} not found`); process.exit(1); }
   fs.mkdirSync(prof.profileDir, { recursive: true });
   const installed = isExtensionInstalledInProfile(prof.profileDir);
-  const chromeExe = findChromeExecutable() || 'chrome.exe';
+  const chromeExe = findChromeExecutable() || platform.chromeCandidates()[0];
   const cmd = `"${chromeExe}" --user-data-dir="${prof.profileDir}" "https://gemini.google.com/app"`;
-  try { execSync(`powershell -NoProfile -Command "Set-Clipboard -Value '${EXTENSION_DIR.replace(/'/g, "''")}'"`, { stdio: 'ignore' }); } catch (_) {}
+  const copied = platform.copyToClipboard(EXTENSION_DIR);
   console.log('='.repeat(72));
   console.log(`[ZERO-CDP EXTENSION SETUP - PROFILE ${profileIndex}]`);
   console.log(`Status        : ${installed ? 'INSTALLED' : 'NOT INSTALLED'}`);
-  console.log(`Extension Dir : ${EXTENSION_DIR} (copied to clipboard on Windows)`);
+  console.log(`Extension Dir : ${EXTENSION_DIR}${copied ? ' (copied to clipboard)' : ''}`);
   console.log(`Launch Chrome : ${cmd}`);
   console.log('1. Open Chrome with the command above -> navigate to chrome://extensions');
   console.log('2. Enable Developer mode -> Load unpacked -> select the extension folder');

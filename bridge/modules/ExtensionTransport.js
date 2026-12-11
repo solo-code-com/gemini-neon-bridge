@@ -4,6 +4,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { spawn, execSync } = require('child_process');
 const { EXTENSION_DIR } = require('./paths');
+const platform = require('./platform');
 
 // Tran body cho HTTP server local: /result chi can vai chuc KB (markdown).
 // Khong co tran thi mot request lon co the treo/lam nghen Node.
@@ -48,21 +49,15 @@ function decideCorsHeaders(rawOrigin) {
 }
 
 function findChromeExecutable() {
-  const candidates = [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe')
-  ];
-  return candidates.find((p) => p && fs.existsSync(p)) || null;
+  return platform.findChromeExecutable();
 }
 
 function isProfileChromeRunning(profileDir) {
   try {
-    const escaped = profileDir.replace(/\\/g, '\\\\').replace(/'/g, "''");
-    const out = execSync(
-      `powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \\"Name = 'chrome.exe'\\" | Where-Object { $_.CommandLine -like '*${escaped}*' -and $_.CommandLine -notmatch '--type=' }).Count"`,
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
-    ).trim();
+    const out = execSync(platform.profileProcessCountCommand(profileDir), {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim();
     return parseInt(out, 10) > 0;
   } catch (_) {
     return false;
@@ -71,11 +66,7 @@ function isProfileChromeRunning(profileDir) {
 
 function stopProfileChrome(profileDir) {
   try {
-    const escaped = profileDir.replace(/\\/g, '\\\\').replace(/'/g, "''");
-    execSync(
-      `powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name = 'chrome.exe'\\" | Where-Object { $_.CommandLine -like '*${escaped}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"`,
-      { stdio: 'ignore' }
-    );
+    execSync(platform.profileKillCommand(profileDir), { stdio: 'ignore' });
   } catch (_) {}
 }
 

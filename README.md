@@ -17,18 +17,21 @@ gemini-neon-bridge/
 ├── .gitignore
 ├── mcp-server/                  # MCP Server Python chỉ-đọc (FastMCP + Read-Only Git/Code Tools)
 │   ├── readonly_mcp.py
+│   ├── oauth_provider.py        # Authorization server OAuth 2.1 (PKCE + DCR)
 │   ├── requirements.txt
 │   └── start_mcp.bat
 ├── extension/                   # Chrome Extension MV3 (0% CDP, 0% giật focus, Khiên 4 Tầng)
 │   ├── manifest.json
 │   ├── rpc_hook.js
 │   ├── background.js
-│   └── content.js
+│   ├── content.js
+│   └── shared/gemini-dom.js     # Selector + cây quyết định dùng chung với bridge
 ├── bridge/                      # CLI điều phối đa tài khoản, Sticky Session & Handoff theo dự án
 │   ├── neon-bridge.js
 │   ├── package.json
 │   ├── config/pool_state.example.json
-│   └── modules/
+│   ├── test/                    # node:test (npm test)
+│   └── modules/                 # gồm platform.js cho Windows/macOS/Linux
 └── skill/
     └── neon/SKILL.md            # File SKILL.md gắn cho Agent IDE (hỗ trợ lệnh /neon*)
 ```

@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 const { BRIDGE_ROOT, DATA_ROOT } = require('./paths');
+const platform = require('./platform');
 
 const POOL_STATE_FILE = path.join(BRIDGE_ROOT, 'config', 'pool_state.json');
 
@@ -292,8 +293,8 @@ class AccountPoolManager {
         lastErr = err;
         if (err.message && err.message.includes('Process singleton')) {
           try {
-            const cleanCmd = `Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" | Where-Object { $_.CommandLine -like '*browser_profile_${profileIndex}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
-            execSync(`powershell -NoProfile -Command "${cleanCmd}"`, { stdio: 'ignore' });
+            // Chi kill Chrome cua dung profile nay, khong dung profile khac.
+            execSync(platform.profileKillCommand(profileDir), { stdio: 'ignore' });
           } catch (_) {}
         }
       }

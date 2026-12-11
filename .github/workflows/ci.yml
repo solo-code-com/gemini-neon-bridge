@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  bridge:
+    name: bridge (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [20, 22]
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax check
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+
+  mcp-server:
+    name: mcp-server (python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: mcp-server/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r mcp-server/requirements.txt
+      - name: Compile
+        run: python -m py_compile mcp-server/readonly_mcp.py mcp-server/oauth_provider.py
+      - name: Tests (Phase 0 + OAuth 2.1)
+        run: python -m pytest mcp-server/test_phase0.py mcp-server/test_oauth.py -q
