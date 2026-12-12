@@ -196,7 +196,7 @@ if "!INTERACTIVE!"=="1" (
 exit /b 0
 
 :do_enroll
-powershell -NoProfile -Command "$exp=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+600; Set-Content -Path '%~dp0mcp-server\.oauth_enroll' -Value $exp"
+powershell -NoProfile -Command "$p='%~dp0mcp-server\.oauth_enroll'; $exp=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+600; Set-Content -Path $p -Value $exp; icacls $p /inheritance:r /grant:r ($env:USERNAME+':F') | Out-Null"
 echo Da mo cua so dang ky trong 10 phut.
 echo Hay them connector Gemini ngay bay gio; sau do cua so tu dong dong.
 if "!INTERACTIVE!"=="1" (

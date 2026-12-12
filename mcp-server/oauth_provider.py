@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -60,6 +61,33 @@ AUDIT_MAX_BYTES = max(64 * 1024, int(os.environ.get("MCP_AUDIT_MAX_BYTES", str(1
 REFRESH_TTL_DAYS = max(0, int(os.environ.get("MCP_OAUTH_REFRESH_TTL_DAYS", "30") or "30"))
 ENROLL_WINDOW_SECONDS = max(60, int(os.environ.get("MCP_OAUTH_ENROLL_SECONDS", "600") or "600"))
 DEFAULT_ENROLL_FILE = Path(__file__).parent / ".oauth_enroll"
+
+
+def _restrict_file_acl(path: Path) -> None:
+    """Windows: bo quyen ke thua tren file nhay cam (token/audit/enroll).
+
+    Script .bat chi khoa duoc file da ton tai luc khoi dong, con
+    `.oauth_state.json`/`audit.log` sinh ra luc chay nen phai tu khoa o day.
+    `icacls` co san tren Windows; loi/khong co thi bo qua, khong lam chet server.
+    """
+    if os.name != "nt":
+        return
+    user = os.environ.get("USERNAME") or ""
+    if not user:
+        return
+    _run_icacls(str(path), user)
+
+
+def _run_icacls(target: str, user: str) -> None:
+    try:
+        subprocess.run(
+            ["icacls", target, "/inheritance:r", "/grant:r", f"{user}:F"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 class RedirectNotAllowed(RegistrationError):
@@ -252,6 +280,7 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
                 os.chmod(self.state_file, 0o600)
             except OSError:
                 pass
+            _restrict_file_acl(self.state_file)
         except Exception as exc:  # khong duoc lam chet server vi loi ghi file
             print(f"[oauth] Khong luu duoc state: {exc}")
 
@@ -293,8 +322,13 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
             # Giu audit.log co dinh kich thuoc: doi sang .1 khi vuot nguong.
             if self.audit_file.exists() and self.audit_file.stat().st_size > AUDIT_MAX_BYTES:
                 os.replace(self.audit_file, self.audit_file.with_name(self.audit_file.name + ".1"))
+            # File vua duoc tao (lan dau hoac sau khi xoay) thua ACL mac dinh cua
+            # thu muc, nen khoa lai. File da co san giu nguyen ACL tu lan truoc.
+            created = not self.audit_file.exists()
             with self.audit_file.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            if created:
+                _restrict_file_acl(self.audit_file)
         except Exception:
             pass
         print(f"[oauth] {event}: {fields.get('client_id') or ''}")

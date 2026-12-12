@@ -289,3 +289,29 @@ def test_audit_xoay_khi_vuot_nguong(tmp_path, monkeypatch):
 
     assert (tmp_path / "audit.log.1").exists()
     assert "rotate_test" in audit.read_text(encoding="utf-8")
+
+def test_icacls_dung_tham_so_khoa_acl(monkeypatch):
+    import oauth_provider
+
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append((argv, kwargs))
+
+    monkeypatch.setattr(oauth_provider.subprocess, "run", fake_run)
+    oauth_provider._run_icacls(r"C:\data\state.json", "tester")
+
+    assert len(calls) == 1
+    argv, kwargs = calls[0]
+    assert argv == ["icacls", r"C:\data\state.json", "/inheritance:r", "/grant:r", "tester:F"]
+    assert kwargs["check"] is False
+
+
+def test_icacls_loi_khong_lam_sap_server(monkeypatch):
+    import oauth_provider
+
+    def boom(*_args, **_kwargs):
+        raise OSError("khong co icacls")
+
+    monkeypatch.setattr(oauth_provider.subprocess, "run", boom)
+    oauth_provider._run_icacls("state.json", "tester")  # khong raise

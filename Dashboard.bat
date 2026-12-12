@@ -16,6 +16,8 @@ set "PID_DIR=%~dp0runtime_data"
 if not exist "!PID_DIR!" mkdir "!PID_DIR!"
 REM Khoa quyen runtime_data: file dashboard_token sinh luc chay thua huong ACL.
 icacls "!PID_DIR!" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" >nul 2>&1
+REM .env.local chua token tunnel: khoa quyen neu da co.
+if exist "%~dp0mcp-server\.env.local" icacls "%~dp0mcp-server\.env.local" /inheritance:r /grant:r "%USERNAME%:F" >nul 2>&1
 
 REM --- Nap mcp-server\.env.local (cung file voi MCP/CLI) ---
 if exist "%~dp0mcp-server\.env.local" (
