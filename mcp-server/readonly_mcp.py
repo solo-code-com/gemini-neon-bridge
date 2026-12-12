@@ -242,11 +242,29 @@ def _search_truncated_hit(reason: str, limit: int) -> dict[str, object]:
 
 
 KEY_FILE = Path(__file__).parent / ".secret_key"
-if KEY_FILE.exists():
-    SECRET_TOKEN = KEY_FILE.read_text(encoding="utf-8").strip()
-else:
-    SECRET_TOKEN = secrets.token_hex(24)
-    KEY_FILE.write_text(SECRET_TOKEN, encoding="utf-8")
+
+
+def _load_or_create_secret() -> str:
+    """Doc token path-auth; khong lam sap import khi FS chi-doc.
+
+    Tren may khoa quyen/ổ đĩa read-only, ghi file that bai chi lam token doi
+    moi lan khoi dong (van dung duoc), khong duoc nem loi luc import.
+    """
+    try:
+        existing = KEY_FILE.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+    except OSError:
+        pass
+    token = secrets.token_hex(24)
+    try:
+        KEY_FILE.write_text(token, encoding="utf-8")
+    except OSError as exc:
+        print(f"[warn] khong ghi duoc {KEY_FILE}: {exc}")
+    return token
+
+
+SECRET_TOKEN = _load_or_create_secret()
 
 AUTH_PROVIDER, AUTH_MODE = _build_auth(MCP_AUTH_MODE)
 MCP_PATH = "/mcp" if AUTH_PROVIDER else f"/mcp-{SECRET_TOKEN}"
@@ -704,14 +722,20 @@ def _read_numbered_slice(
     # Đếm theo BYTE UTF-8, không phải ký tự: file tiếng Việt/emoji sẽ vượt ngân sách
     # thật nếu đếm len(chars) (mỗi ký tự có dấu = 2-3 byte).
     total_bytes = len(header.encode("utf-8"))
+    stopped = False
     for idx in range(s, e + 1):
         entry = f"{idx}: {lines[idx - 1]}"
         entry_bytes = len(entry.encode("utf-8")) + 1  # +1 cho '\n'
         if total_bytes + entry_bytes > byte_budget:
-            numbered.append(f"[...Dung som do vuot gioi han {byte_budget // 1000} KB]")
+            stopped = True
             break
         numbered.append(entry)
         total_bytes += entry_bytes
+    if stopped:
+        # Header cu ghi "Lines s-e" du byte budget da dung som; doi thanh "s+"
+        # de nguoi doc biet con nua va tranh tuong da doc du e.
+        numbered[0] = f"[File: {rel_path} | Lines {s}+ of {total} | {size_bytes} bytes]"
+        numbered.append(f"[...Dung som do vuot gioi han {byte_budget // 1000} KB]")
     return "\n".join(numbered)
 
 
@@ -926,7 +950,9 @@ def search_code(
         try:
             with resolved.open("r", encoding="utf-8-sig", errors="replace") as fh:
                 for idx, line in enumerate(fh, start=1):
-                    if idx % 500 == 0 and time.monotonic() >= deadline:
+                    # Kiem tra moi 100 dong: du re de cat som tren file lon, van
+                    # khong goi monotonic cho tung dong.
+                    if idx % 100 == 0 and time.monotonic() >= deadline:
                         stop["reason"] = "budget"
                         return False
                     line = line.rstrip("\r\n")

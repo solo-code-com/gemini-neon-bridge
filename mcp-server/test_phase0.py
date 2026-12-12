@@ -43,6 +43,18 @@ def _raw(tool):
     return getattr(tool, "fn", tool)
 
 
+# ----------------------------------------------------------- 0.2 secret key
+def test_secret_key_khong_ghi_duoc_thi_van_chay(tmp_path, monkeypatch):
+    target = tmp_path / "khong-co-thu-muc" / ".secret_key"
+    monkeypatch.setattr(m, "KEY_FILE", target)
+
+    token = m._load_or_create_secret()
+
+    assert len(token) == 48
+    assert all(c in "0123456789abcdef" for c in token)
+    assert not target.exists()
+
+
 # ---------------------------------------------------------------- 0.3 byte
 def test_byte_budget_dem_utf8_bytes_khong_phai_ky_tu(tmp_path, monkeypatch):
     monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
@@ -55,6 +67,8 @@ def test_byte_budget_dem_utf8_bytes_khong_phai_ky_tu(tmp_path, monkeypatch):
     out = m._read_numbered_slice("workspace", "vi.txt", 1, 800, byte_budget=4000)
 
     assert "Dung som" in out, "phai cat som khi vuot ngan sach"
+    # Header khong duoc noi da doc du 1-800 khi byte budget dung giua chung.
+    assert "Lines 1+" in out
     # Cho phep sai so nho cho header + dong thong bao cat.
     assert len(out.encode("utf-8")) <= 4000 + 200, (
         f"vuot ngan sach: {len(out.encode('utf-8'))} bytes"
