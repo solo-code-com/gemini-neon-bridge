@@ -39,6 +39,9 @@ ALLOWED_DIRS: dict[str, Path] = {
 # roots.json: máy nào cũng khác nhau nên file này bị gitignore.
 ROOTS_FILE = roots_config.ROOTS_FILE
 _ROOTS_CACHE: dict = {"mtime": object(), "aliases": set()}
+# FastMCP co the goi tool tu nhieu thread (va roots.json hot-reload chay trong
+# chinh call do). Khoa RLock bao ve _ROOTS_CACHE + ALLOWED_DIRS.
+_ROOTS_LOCK = threading.RLock()
 
 
 def _reload_user_roots() -> None:
@@ -48,6 +51,11 @@ def _reload_user_roots() -> None:
     - File hỏng/JSON sai: giữ nguyên cấu hình tốt gần nhất, không làm sập server.
     - Chỉ động vào alias do file quản lý, không đụng root built-in "workspace".
     """
+    with _ROOTS_LOCK:
+        _reload_user_roots_locked()
+
+
+def _reload_user_roots_locked() -> None:
     try:
         mtime = ROOTS_FILE.stat().st_mtime_ns
     except OSError:
@@ -275,6 +283,20 @@ def _read_inbox_meta(path: Path) -> Optional[dict]:
         return None
 
 
+def _count_pending_items() -> int:
+    """Dem muc chua xong; file khong co meta hop le van tinh la dang cho.
+
+    Truoc day gioi han 100 dem ca muc da "done", nen don tren dashboard khong
+    giai phong duoc cho (chi xoa moi giai phong).
+    """
+    total = 0
+    for path in INBOX_DIR.glob("*.md"):
+        meta = _read_inbox_meta(path)
+        if meta is None or meta.get("status") != "done":
+            total += 1
+    return total
+
+
 def _title_words(value) -> set[str]:
     text = str(value or "").replace("đ", "d").replace("Đ", "D")
     ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
@@ -435,12 +457,14 @@ def _read_text_capped(path: Path) -> str:
 
 def _get_root(root: str) -> Path:
     _reload_user_roots()
-    valid = ", ".join(sorted(ALLOWED_DIRS))
-    if root not in ALLOWED_DIRS:
+    with _ROOTS_LOCK:
+        base = ALLOWED_DIRS.get(root)
+        valid = ", ".join(sorted(ALLOWED_DIRS))
+    if base is None:
         if not str(root or "").strip():
             raise ValueError(f"Thieu tham so 'root'. Cac alias hien co: {valid}")
         raise ValueError(f"Thu muc goc '{root}' khong hop le. Cac muc cho phep: {valid}")
-    base = ALLOWED_DIRS[root].resolve()
+    base = base.resolve()
     if not base.exists():
         raise ValueError(f"Thu muc '{root}' ({base}) chua ton tai tren may.")
     return base
@@ -651,7 +675,9 @@ def _parse_batch_spec(spec: str, default_root: str) -> tuple[str, str, int, int]
     """Phan tich chuoi 'path:start-end' hoac 'root:path:start-end' thanh (root, rel_path, start, end)."""
     raw = spec.strip()
     item_root = default_root
-    for known_root in ALLOWED_DIRS.keys():
+    with _ROOTS_LOCK:
+        known_roots = list(ALLOWED_DIRS)
+    for known_root in known_roots:
         prefix = f"{known_root}:"
         if raw.startswith(prefix):
             item_root = known_root
@@ -680,6 +706,10 @@ def read_code_batch(root: str = "", specs: Optional[list[str]] = None) -> str:
         raise ValueError("Can truyen danh sach 'specs' khong rong.")
     if len(specs) > MAX_BATCH_TARGETS:
         raise ValueError(f"Toi da {MAX_BATCH_TARGETS} muc trong mot lan read_code_batch.")
+
+    # roots.json co the vua duoc sua: reload truoc khi parse spec de alias moi
+    # duoc nhan dien trong cung mot lan goi tool.
+    _reload_user_roots()
 
     sections: list[str] = []
     used_bytes = 0
@@ -1033,7 +1063,7 @@ def submit_task_spec(title: str, content: str, project: str = "") -> dict:
             "deduplicated": True,
         }
 
-    if sum(1 for _ in INBOX_DIR.glob("*.md")) >= INBOX_MAX_ITEMS:
+    if _count_pending_items() >= INBOX_MAX_ITEMS:
         raise ValueError("Inbox da day (toi da 100 muc). Hay don bot tren Dashboard.")
 
     task_id = f"{now:%Y%m%d-%H%M%S}-{_slugify_title(clean_title)}-{secrets.token_hex(2)}"
@@ -1048,11 +1078,22 @@ def submit_task_spec(title: str, content: str, project: str = "") -> dict:
     meta_json = json.dumps(meta, ensure_ascii=False).replace("-->", "--\\u003e")
 
     target = INBOX_DIR / f"{task_id}.md"
-    if target.exists():
+    payload = f"<!-- inbox-meta: {meta_json} -->\n\n{clean_content}\n".encode("utf-8")
+    # O_CREAT|O_EXCL tao file nguyen tu: hai request dong thoi khong the cung
+    # ghi mot id (check exists + write truoc day la TOCTOU).
+    try:
+        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
         raise ValueError("trung id, hay thu lai")
-    tmp = target.with_name(target.name + ".tmp")
-    tmp.write_text(f"<!-- inbox-meta: {meta_json} -->\n\n{clean_content}\n", encoding="utf-8")
-    os.replace(tmp, target)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(payload)
+    except OSError:
+        try:
+            target.unlink()
+        except OSError:
+            pass
+        raise
 
     return {
         "ok": True,
@@ -1067,7 +1108,8 @@ def submit_task_spec(title: str, content: str, project: str = "") -> dict:
 def _warn_nested_roots() -> None:
     """Canh bao khi 2 alias long nhau: se nhan doi ket qua find/search."""
     try:
-        items = sorted(ALLOWED_DIRS.items())
+        with _ROOTS_LOCK:
+            items = sorted(ALLOWED_DIRS.items())
     except Exception:
         return
     for (alias_a, path_a), (alias_b, path_b) in itertools.combinations(items, 2):

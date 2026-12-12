@@ -52,7 +52,6 @@ GOOGLE_REDIRECT_PATTERNS: tuple[str, ...] = (
 # Chi bat khi test tay tren may: http://127.0.0.1:<port>/...
 LOCAL_REDIRECT_PATTERN = r"^http://(?:127\.0\.0\.1|localhost):\d{2,5}/\S*$"
 
-DEFAULT_ACCESS_TOKEN_TTL = 60 * 60
 MAX_CLIENTS = max(1, int(os.environ.get("MCP_OAUTH_MAX_CLIENTS", "10") or "10"))
 REFRESH_TTL_DAYS = max(0, int(os.environ.get("MCP_OAUTH_REFRESH_TTL_DAYS", "30") or "30"))
 ENROLL_WINDOW_SECONDS = max(60, int(os.environ.get("MCP_OAUTH_ENROLL_SECONDS", "600") or "600"))
@@ -98,7 +97,6 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         audit_file: str | os.PathLike[str] = DEFAULT_AUDIT_FILE,
         allow_local_redirects: bool = False,
         extra_redirect_patterns: Iterable[str] = (),
-        access_token_ttl: int = DEFAULT_ACCESS_TOKEN_TTL,
         enroll_file: str | os.PathLike[str] = DEFAULT_ENROLL_FILE,
         **kwargs: Any,
     ) -> None:
@@ -110,7 +108,6 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         )
         self.state_file = Path(state_file)
         self.audit_file = Path(audit_file)
-        self.access_token_ttl = access_token_ttl
         self.max_clients = MAX_CLIENTS
         self.refresh_token_ttl = REFRESH_TTL_DAYS * 24 * 60 * 60
         self.enroll_file = Path(enroll_file)

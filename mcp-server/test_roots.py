@@ -191,6 +191,27 @@ def test_thieu_root_bao_loi_kem_danh_sach_alias():
         m._get_root("")
 
 
+def test_read_code_batch_nap_alias_moi_trong_cung_lan_goi(tmp_path, monkeypatch):
+    roots_file = tmp_path / "roots.json"
+    _use_roots_file(monkeypatch, roots_file)
+    proj_a = tmp_path / "proj-a"
+    proj_b = tmp_path / "proj-b"
+    for proj, text in ((proj_a, "line1\nline2\n"), (proj_b, "alpha\nbeta\n")):
+        proj.mkdir()
+        (proj / "f.py").write_text(text, encoding="utf-8")
+
+    rc.save({"alpha": proj_a}, roots_file)
+    _touch_future(roots_file)
+    out = _raw(m.read_code_batch)(root="", specs=["alpha:f.py:1-2"])
+    assert "line1" in out
+
+    # Sua roots.json roi goi batch ngay: reload phai xay ra truoc _parse_batch_spec.
+    rc.save({"beta": proj_b}, roots_file)
+    _touch_future(roots_file)
+    out = _raw(m.read_code_batch)(root="", specs=["beta:f.py:1-2"])
+    assert "alpha" in out
+
+
 def test_canh_bao_root_long_nhau(tmp_path, monkeypatch, capsys):
     parent = tmp_path / "parent"
     child = parent / "child"

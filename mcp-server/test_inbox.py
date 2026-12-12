@@ -134,6 +134,19 @@ def test_gioi_han_100_muc(inbox):
         _submit("T", "noi dung")
 
 
+def test_muc_da_xong_khong_tinh_vao_gioi_han(inbox):
+    inbox.mkdir(parents=True, exist_ok=True)
+    for i in range(100):
+        meta = json.dumps({"id": f"done-{i}", "status": "done"})
+        (inbox / f"20260101-0000{i:02d}-done-0000.md").write_text(
+            f"<!-- inbox-meta: {meta} -->\n\nbody\n", encoding="utf-8"
+        )
+
+    res = _submit("Muc moi", "noi dung moi")
+    assert res["ok"] is True
+    assert res["status"] == "pending"
+
+
 # ------------------------------------------------------------ dedupe
 def test_slug_giu_chu_d(inbox):
     res = _submit("Đổi tên mặc định", "noi dung")
