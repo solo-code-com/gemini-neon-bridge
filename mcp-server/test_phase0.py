@@ -439,10 +439,23 @@ def test_search_code_bao_khi_dat_gioi_han_hit(tmp_path, monkeypatch):
     assert "gioi han 3" in hits[-1]["text"]
 
 
+def test_search_code_regex_tat_mac_dinh_chong_redos(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "a.py").write_text("needle\n", encoding="utf-8")
+
+    # Mau backtracking ham mu khong duoc compile khi regex dang tat.
+    with pytest.raises(ValueError, match="MCP_SEARCH_REGEX"):
+        _raw(m.search_code)(root="workspace", query="(a+)+$", regex=True)
+
+    monkeypatch.setattr(m, "SEARCH_REGEX_ENABLED", True)
+    hits = _raw(m.search_code)(root="workspace", query="need.+", regex=True)
+    assert [h["line"] for h in hits] == [1]
+
+
 # ------------------------------- A0: search scope, .harness.lock, POSIX path
 def test_find_files_luon_bo_qua_solocode_va_cache(tmp_path, monkeypatch):
     monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
-    for rel in (".solocode/huge.py", ".pytest_cache/x.py", ".ruff_cache/y.py", "src/real.py"):
+    for rel in (".solocode/huge.py", ".pytest_cache/x.py", ".ruff_cache/y.py", ".direnv/z.py", "src/real.py"):
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("x", encoding="utf-8")
@@ -552,6 +565,52 @@ def test_list_symbols_loc_private_theo_ten(tmp_path, monkeypatch):
     assert not any(n.startswith("def _") for n in public)
 
 
+def test_list_symbols_giu_dunder_khi_an_private(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "mod.py").write_text(
+        "class A:\n"
+        "    def __init__(self):\n"
+        "        pass\n"
+        "    def _hidden(self):\n"
+        "        pass\n"
+        "    def public(self):\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+
+    names = [s["signature"] for s in _raw(m.list_symbols)(
+        root="workspace", rel_path="mod.py", include_private_fn=False
+    )["symbols"]]
+    assert any("__init__" in n for n in names)
+    assert not any("_hidden" in n for n in names)
+    assert any("public" in n for n in names)
+
+
+def test_list_symbols_js_chi_top_level_va_html_khong_sinh_rac(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "app.js").write_text(
+        "const top = 1;\n"
+        "export function run() {}\n"
+        "function outer() {\n"
+        "  const local = 2;\n"
+        "  function inner() {}\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    js = _raw(m.list_symbols)(root="workspace", rel_path="app.js")["symbols"]
+    assert [(s["line"], s["kind"]) for s in js] == [(1, "const"), (2, "function"), (3, "function")]
+    names = " ".join(s["signature"] for s in js)
+    assert "local" not in names
+    assert "inner" not in names
+
+    (tmp_path / "index.html").write_text(
+        "<script>\n  const nav = 1;\n  function boot() {}\n</script>\n",
+        encoding="utf-8",
+    )
+    html = _raw(m.list_symbols)(root="workspace", rel_path="index.html")
+    assert html["symbols"] == []
+
+
 def test_git_audit_mac_dinh_khong_chi_loc_src(tmp_path, monkeypatch):
     import subprocess
 
@@ -611,6 +670,9 @@ def test_safe_path_chan_unc_device_drive_truoc_khi_resolve(bad, monkeypatch):
         "key.jks",
         "key.keystore",
         "vpn.ovpn",
+        "prod.env",
+        "deploy/prod.ENV",
+        ".direnv/python-3.12/bin/activate",
     ],
 )
 def test_blocklist_mo_rong_theo_path_component(rel):

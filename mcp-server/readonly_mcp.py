@@ -142,12 +142,13 @@ BLOCKED_NAMES = {
     ".yarnrc.yml",
     ".oauth_enroll",
 }
-BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".tfstate", ".kdbx", ".tfvars", ".jks", ".keystore", ".ovpn"}
+BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".tfstate", ".kdbx", ".tfvars", ".jks", ".keystore", ".ovpn", ".env"}
 
 # Path component nhay cam: chan ca thu muc, khong chi ten file. Vi du
 # `.git/config`, `.aws/credentials`, `.kube/config`, `.docker/config.json`.
 BLOCKED_DIR_COMPONENTS = {
     ".git", ".ssh", ".aws", ".azure", ".kube", ".docker", ".gnupg", "gcloud",
+    ".direnv",
 }
 
 # Ten thiet bi danh rieng cua Windows. Path.resolve() tren Windows co the kich
@@ -181,6 +182,7 @@ IGNORED_DIRS = {
     ".git", "node_modules", "target", ".venv", "venv", "__pycache__", "dist",
     "build", ".next", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".tox",
     ".nox", "coverage", "htmlcov", ".harness-tmp", ".idea", ".vs", ".solocode",
+    ".direnv",
 }
 # Cac thu muc harness (khai bao trong [boundaries].dirs cua .harness.lock) chi
 # bi bo qua khi repo KHONG o mode "root". O mode "root", .kilo/.opencode/... la
@@ -199,6 +201,10 @@ MAX_SYMBOL_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_SEARCH_QUERY_CHARS = 120
 MAX_SEARCH_SECONDS = 3.0
+# Regex do model cung cap co the backtracking ham mu ((a+)+$) tren mot dong dai:
+# deadline chi duoc kiem giua cac dong nen ReDoS treo ca threadpool. Mac dinh tat;
+# bat bang MCP_SEARCH_REGEX=1 khi that su can.
+SEARCH_REGEX_ENABLED = os.environ.get("MCP_SEARCH_REGEX", "0").strip() == "1"
 MAX_SYMBOLS = 450
 MAX_SEARCH_HITS = 120
 SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9_./~^][A-Za-z0-9_./~^-]{0,63}$")
@@ -790,7 +796,7 @@ def read_code_batch(root: str = "", specs: Optional[list[str]] = None) -> str:
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def list_symbols(root: str = "", rel_path: str = "", include_private_fn: bool = True) -> dict:
-    """Trich muc luc cau truc (struct/fn trong Rust; heading trong Markdown; def/class trong Python; function/class trong JS/TS) kem so dong."""
+    """Trich muc luc cau truc (struct/fn trong Rust; heading trong Markdown; def/class trong Python; function/class/const top-level trong JS/TS) kem so dong."""
     target = _safe_path(root, rel_path)
     if not target.is_file():
         raise ValueError("Khong tim thay tep.")
@@ -827,16 +833,25 @@ def list_symbols(root: str = "", rel_path: str = "", include_private_fn: bool = 
             if m:
                 symbols.append({"line": idx, "kind": f"h{len(m.group(1))}", "signature": m.group(2)[:160]})
     elif suffix == ".py":
-        py_re = re.compile(r"^(\s*)(?:async\s+)?(def|class)\s+([A-Za-z0-9_]+.*)$")
+        py_re = re.compile(r"^(\s*)(?:async\s+)?(def|class)\s+([A-Za-z0-9_]+)")
         for idx, line in enumerate(lines, start=1):
             m = py_re.match(line)
             if m:
                 kind = m.group(2)
-                if kind == "def" and not include_private_fn and m.group(3).startswith("_"):
+                name = m.group(3)
+                is_dunder = name.startswith("__") and name.endswith("__")
+                if kind == "def" and not include_private_fn and name.startswith("_") and not is_dunder:
                     continue
                 symbols.append({"line": idx, "kind": kind, "signature": line.strip().rstrip(":")[:160]})
-    else:
-        gen_re = re.compile(r"^\s*(?:export\s+)?(?:async\s+)?(function|class|const|interface|type)\s+[A-Za-z0-9_]+")
+    elif suffix in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}:
+        # Chi khai bao top-level (cot 0): code long trong <script> cua HTML hoac
+        # than ham thut le khong con bi tinh la "symbol" (truoc day index.html
+        # sinh 148 muc, 104 la `const` cuc bo). Duoi khac tra muc luc rong thay
+        # vi sinh "symbol" gia tu regex chung.
+        gen_re = re.compile(
+            r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?"
+            r"(function|class|const|interface|type|enum)\s+[A-Za-z0-9_$]+"
+        )
         for idx, line in enumerate(lines, start=1):
             m = gen_re.match(line)
             if m:
@@ -869,6 +884,11 @@ def search_code(
         raise ValueError("Can truyen tham so 'query' khong rong.")
     if len(query) > MAX_SEARCH_QUERY_CHARS:
         raise ValueError(f"Tham so 'query' toi da {MAX_SEARCH_QUERY_CHARS} ky tu.")
+    if regex and not SEARCH_REGEX_ENABLED:
+        raise ValueError(
+            "regex=True dang bi tat de chong ReDoS. Dat MCP_SEARCH_REGEX=1 "
+            "(mcp-server/.env.local) neu that su can, va chi dung mau don gian."
+        )
     limit = max(1, min(max_hits, MAX_SEARCH_HITS))
 
     flags = 0 if case_sensitive else re.IGNORECASE
