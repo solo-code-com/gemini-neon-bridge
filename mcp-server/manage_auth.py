@@ -17,6 +17,27 @@ from pathlib import Path
 DEFAULT_STATE_FILE = Path(__file__).parent / ".oauth_state.json"
 
 
+def _load_env_local(path: Path | None = None) -> None:
+    """Nap mcp-server/.env.local de probe dung MCP_PORT nhu MCP.bat.
+
+    Bien moi truong da co luon thang file, giong envLocal.js cua dashboard.
+    """
+    path = Path(path) if path is not None else Path(__file__).parent / ".env.local"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and value and key not in os.environ:
+            os.environ[key] = value
+
+
 def load_state(path: Path) -> dict:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict):
@@ -114,9 +135,10 @@ def cleanup_state(
 
 def _mcp_port() -> int:
     try:
-        return int(os.environ.get("MCP_PORT", "8091") or "8091")
+        port = int(os.environ.get("MCP_PORT", "8091") or "8091")
     except ValueError:
         return 8091
+    return port if 1 <= port <= 65535 else 8091
 
 
 def _server_is_up(port: int | None = None) -> bool:
@@ -173,6 +195,7 @@ def cmd_cleanup(args) -> int:
 
 
 def main(argv=None) -> int:
+    _load_env_local()
     parser = argparse.ArgumentParser(description="Quan ly client/token OAuth cua MCP")
     parser.add_argument("--state", default=str(DEFAULT_STATE_FILE))
     sub = parser.add_subparsers(dest="command", required=True)

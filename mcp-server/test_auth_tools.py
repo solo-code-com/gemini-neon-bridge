@@ -126,6 +126,29 @@ def test_max_clients_mac_dinh_hop_le():
     assert oauth_provider.MAX_CLIENTS >= 1
 
 
+def test_load_env_local_khong_ghi_de_bien_moi_truong(tmp_path, monkeypatch):
+    import os
+
+    env_file = tmp_path / ".env.local"
+    env_file.write_text("MCP_PORT=9123\nCC_TEST=abc\n", encoding="utf-8")
+    monkeypatch.setenv("MCP_PORT", "9000")
+    monkeypatch.delenv("CC_TEST", raising=False)
+
+    manage_auth._load_env_local(env_file)
+
+    assert os.environ["MCP_PORT"] == "9000"
+    assert os.environ["CC_TEST"] == "abc"
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [("9123", 9123), ("0", 8091), ("70000", 8091), ("abc", 8091), ("", 8091)],
+)
+def test_mcp_port_luon_hop_le(monkeypatch, raw, expected):
+    monkeypatch.setenv("MCP_PORT", raw)
+    assert manage_auth._mcp_port() == expected
+
+
 def test_dcr_tu_choi_khi_vuot_max_clients(tmp_path, monkeypatch):
     pytest.importorskip("fastmcp")
     import asyncio
