@@ -7,7 +7,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, execFile } = require('child_process');
 
 const { DATA_ROOT } = require('./paths');
 const { MENTION, makeProjectSlug } = require('./config');
@@ -64,6 +64,21 @@ function defaultGitRunner(cwd, args) {
   }
 }
 
+function defaultGitRunnerAsync(cwd, args) {
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        'git',
+        buildGitArgs(args),
+        { cwd, encoding: 'utf8', timeout: 10000, windowsHide: true },
+        (err, stdout) => resolve(err ? '' : String(stdout || '').trim())
+      );
+    } catch (_) {
+      resolve('');
+    }
+  });
+}
+
 function xmlEscape(text) {
   return String(text ?? '')
     .replace(/&/g, '&amp;')
@@ -72,11 +87,12 @@ function xmlEscape(text) {
 }
 
 class PromptPacker {
-  constructor({ projectDir = process.cwd(), turnsFile = null, ledgerEngine = null, gitRunner = null } = {}) {
+  constructor({ projectDir = process.cwd(), turnsFile = null, ledgerEngine = null, gitRunner = null, gitRunnerAsync = null } = {}) {
     this.projectDir = path.resolve(projectDir || process.cwd());
     this.turnsFile = turnsFile || makeProjectTurnsFile(this.projectDir);
     this.ledgerEngine = ledgerEngine;
     this.gitRunner = gitRunner || defaultGitRunner;
+    this.gitRunnerAsync = gitRunnerAsync || defaultGitRunnerAsync;
   }
 
   loadTurns() {
@@ -123,6 +139,14 @@ class PromptPacker {
 
   gitDiffStat() {
     return this.gitRunner(this.projectDir, ['diff', '--stat']) || '(no changes)';
+  }
+
+  async gitStatusShortAsync() {
+    return (await this.gitRunnerAsync(this.projectDir, ['status', '--short'])) || '(clean)';
+  }
+
+  async gitDiffStatAsync() {
+    return (await this.gitRunnerAsync(this.projectDir, ['diff', '--stat'])) || '(no changes)';
   }
 
   recentTurnsXml() {

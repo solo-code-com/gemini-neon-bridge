@@ -91,10 +91,43 @@ test('D.3 tailLines lß║Ñy ─æ├║ng N d├▓ng cuß╗æi, bß╗Å d�
   assert.deepStrictEqual(dash.tailLines('', 5), []);
 });
 
-test('D.4 readEnvLocal ─æß╗ìc file .env.local cß╗ºa mcp-server nß║┐u c├│', () => {
+test('D.4 readEnvLocal đọc file .env.local của mcp-server nếu có', () => {
   const env = dash.readEnvLocal();
   assert.strictEqual(typeof env, 'object');
-  // Kh├┤ng assert nß╗Öi dung: m├íy n├áo c┼⌐ng c├│ thß╗â ch╞░a tß║ío file.
+  // Không assert nội dung: máy nào cũng có thể chưa tạo file.
+});
+
+test('D.4b envLocal parse bỏ dấu nháy và không đè process.env', () => {
+  const { parseEnv, applyEnvLocal } = require('../modules/envLocal');
+  assert.deepStrictEqual(parseEnv('A=1\n# comment\nB="hai ba"\nC=\'x y\'\n'), {
+    A: '1',
+    B: 'hai ba',
+    C: 'x y'
+  });
+
+  const file = path.join(os.tmpdir(), `env-local-${process.pid}.local`);
+  fs.writeFileSync(file, 'A=file\nD=4\n', 'utf8');
+  try {
+    const target = { A: 'shell' };
+    applyEnvLocal(target, file);
+    assert.strictEqual(target.A, 'shell');
+    assert.strictEqual(target.D, '4');
+  } finally {
+    fs.unlinkSync(file);
+  }
+});
+
+test('D.6b /api/status không trả logs, chỉ meta inbox', async () => {
+  const { server, port } = await startServer();
+  try {
+    const res = await request({ port, pathName: `/api/status?token=${TOKEN}` });
+    assert.strictEqual(res.status, 200);
+    const body = JSON.parse(res.body);
+    assert.strictEqual(body.logs, undefined);
+    assert.deepStrictEqual(Object.keys(body.inbox).sort(), ['pending', 'total']);
+  } finally {
+    server.close();
+  }
 });
 
 test('D.5 rootsSummary ─æ├ính dß║Ñu alias kh├┤ng tß╗ôn tß║íi', () => {

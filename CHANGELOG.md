@@ -33,6 +33,16 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
   `*.tfvars`, `*.jks`, `*.keystore`, `*.ovpn`.
 - `read_file` và `read_file_lines` chặn nội dung private key.
 - Tiêu đề inbox được sanitize trước khi render dashboard.
+- Giới hạn `/register` (30 request/phút) và xoay `audit.log` khi vượt 1 MB.
+- `runtime_data` được khoá NTFS ACL khi Start/Dashboard, nên `dashboard_token`
+  sinh lúc chạy cũng chỉ user hiện tại đọc được.
+
+### Performance
+
+- `/api/status` không còn đọc log và chỉ đọc dòng meta của inbox (cache theo
+  mtime/size từng file). `/api/packer/state` chạy `git status`/`git diff` song
+  song, không block event loop.
+- CI có thêm job `mcp-server` trên Windows; `fastmcp` ghim `4.2.8`.
 
 ## [2.2.0] - 2026-12-11
 
@@ -57,7 +67,7 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 
 ### Security
 
-- Enrollment: sau client đầu, `/register` đóng; mở 10 phút bằng `MCP.bat 10`;
+- Enrollment: sau client đầu, `/register` đóng; mở 10 phút bằng `MCP.bat enroll` (hoặc menu 10);
   refresh token TTL 30 ngày (`MCP_OAUTH_REFRESH_TTL_DAYS`).
 - `MCP_AUTH_MODE=oauth` fail-closed; `runtime_data/` bị chặn khỏi MCP; blocklist
   mở rộng + symlink resolve; roots denylist; git tắt fsmonitor/ext-diff/pager.

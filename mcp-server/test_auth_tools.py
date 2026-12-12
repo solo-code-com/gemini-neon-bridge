@@ -239,3 +239,53 @@ def test_refresh_token_het_han_bi_tu_choi(tmp_path):
 
     with pytest.raises(TokenError):
         asyncio.run(provider.exchange_refresh_token(client, expired, []))
+
+
+def test_register_bi_gioi_han_theo_cua_so(tmp_path):
+    pytest.importorskip("fastmcp")
+    import asyncio
+    import time
+
+    from mcp.server.auth.provider import RegistrationError
+    from mcp.shared.auth import OAuthClientInformationFull
+
+    import oauth_provider
+    from oauth_provider import FileBackedOAuthProvider
+
+    provider = FileBackedOAuthProvider(
+        base_url="https://example.test",
+        state_file=tmp_path / "state.json",
+        audit_file=tmp_path / "audit.log",
+        enroll_file=tmp_path / "enroll",
+    )
+    provider._register_hits = [time.time()] * oauth_provider.REGISTER_RATE_LIMIT
+    client = OAuthClientInformationFull(
+        client_id="client-x",
+        redirect_uris=["https://oauth-redirect.googleusercontent.com/r/app"],
+    )
+
+    with pytest.raises(RegistrationError, match="qua nhieu"):
+        asyncio.run(provider.register_client(client))
+    assert not provider.clients
+
+
+def test_audit_xoay_khi_vuot_nguong(tmp_path, monkeypatch):
+    pytest.importorskip("fastmcp")
+
+    import oauth_provider
+    from oauth_provider import FileBackedOAuthProvider
+
+    audit = tmp_path / "audit.log"
+    audit.write_text("x" * 500, encoding="utf-8")
+    monkeypatch.setattr(oauth_provider, "AUDIT_MAX_BYTES", 100)
+
+    provider = FileBackedOAuthProvider(
+        base_url="https://example.test",
+        state_file=tmp_path / "state.json",
+        audit_file=audit,
+        enroll_file=tmp_path / "enroll",
+    )
+    provider._audit("rotate_test")
+
+    assert (tmp_path / "audit.log.1").exists()
+    assert "rotate_test" in audit.read_text(encoding="utf-8")

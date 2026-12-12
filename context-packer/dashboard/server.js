@@ -16,6 +16,11 @@ const crypto = require('crypto');
 const { spawn, spawnSync, execFile } = require('child_process');
 
 const { REPO_ROOT, DATA_ROOT } = require('../modules/paths');
+const { loadEnvLocal, applyEnvLocal } = require('../modules/envLocal');
+
+// Nap .env.local truoc khi config/PromptPacker doc MCP_MENTION luc require.
+applyEnvLocal();
+
 const { PromptPacker } = require('../modules/PromptPacker');
 const { LivingLedgerEngine } = require('../modules/LivingLedgerEngine');
 const { detectHarness } = require('../modules/harnessDetector');
@@ -97,15 +102,7 @@ function readJsonBody(req, limit) {
 }
 
 function readEnvLocal() {
-  const out = {};
-  try {
-    const raw = fs.readFileSync(path.join(MCP_DIR, '.env.local'), 'utf8');
-    for (const line of raw.split(/\r?\n/)) {
-      const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-      if (m) out[m[1]] = m[2].trim();
-    }
-  } catch (_) { /* file không bắt buộc */ }
-  return out;
+  return loadEnvLocal(path.join(MCP_DIR, '.env.local'));
 }
 
 function config() {
@@ -345,6 +342,64 @@ function inboxSummary() {
     pending: items.filter((i) => i.status === 'pending').length,
     total: items.length
   };
+}
+
+// Meta-only inbox counter cho /api/status: chi doc dong dau moi file va cache
+// theo (mtime, size) tung file. Truoc day moi lan poll doc toan bo noi dung.
+const inboxMetaCache = new Map(); // name -> { mtimeMs, size, status }
+
+function readInboxMetaOnly(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(4096);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    const first = buf.subarray(0, n).toString('utf8').split('\n', 1)[0].replace(/\r$/, '');
+    const match = INBOX_META_RE.exec(first);
+    return match ? JSON.parse(match[1]) : null;
+  } catch (_) {
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch (_) { /* bo qua */ }
+    }
+  }
+}
+
+function inboxItemStatus(name) {
+  const file = path.join(INBOX_DIR, name);
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch (_) {
+    return null;
+  }
+  const cached = inboxMetaCache.get(name);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached.status;
+  }
+  const meta = readInboxMetaOnly(file);
+  const status = meta && meta.status === 'done' ? 'done' : 'pending';
+  inboxMetaCache.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, status });
+  return status;
+}
+
+function inboxSummaryMeta() {
+  let names;
+  try {
+    names = fs.readdirSync(INBOX_DIR).filter((name) => name.endsWith('.md'));
+  } catch (_) {
+    return { pending: 0, total: 0 };
+  }
+  const seen = new Set(names);
+  for (const name of inboxMetaCache.keys()) {
+    if (!seen.has(name)) inboxMetaCache.delete(name);
+  }
+  let pending = 0;
+  for (const name of names) {
+    if (inboxItemStatus(name) === 'pending') pending += 1;
+  }
+  return { pending, total: names.length };
 }
 
 // ------------------------------------------------ Gemini account labels
@@ -599,8 +654,7 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
           tunnel: { running: tunnelUp },
           auth: authSummary(),
           roots: rootsSummary(cfg.rootsFile),
-          inbox: inboxSummary(),
-          logs: readLogs({ limit: 40 })
+          inbox: inboxSummaryMeta()
         });
         return;
       }
@@ -634,14 +688,19 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
         const cwd = resolveProjectDir(url.searchParams.get('cwd'));
         const engine = new LivingLedgerEngine(null, cwd);
         const packer = new PromptPacker({ projectDir: cwd, ledgerEngine: engine });
+        // Git co the cham tren repo lon: chay song song, khong block event loop.
+        const [gitStatus, gitDiffStat] = await Promise.all([
+          packer.gitStatusShortAsync(),
+          packer.gitDiffStatAsync()
+        ]);
         json(200, {
           cwd,
           ledgerPath: engine.ledgerPath,
           ledger: engine.loadLedger(),
           turnsFile: packer.turnsFile,
           turns: packer.loadTurns(),
-          gitStatus: packer.gitStatusShort(),
-          gitDiffStat: packer.gitDiffStat(),
+          gitStatus,
+          gitDiffStat,
           harness: detectHarness(cwd)
         });
         return;
@@ -876,6 +935,7 @@ module.exports = {
   INBOX_DIR,
   readInboxItems,
   inboxSummary,
+  inboxSummaryMeta,
   sanitizeTitle,
   accountsPayload,
   ACCOUNTS_FILE,

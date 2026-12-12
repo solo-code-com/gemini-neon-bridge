@@ -1,10 +1,10 @@
 # Runtime dependencies cho MCP server read-only.
-# Cài: mcp-server\.venv\Scripts\python.exe -m pip install -r mcp-server\requirements.txt
+# Cai: mcp-server\.venv\Scripts\python.exe -m pip install -r mcp-server\requirements.txt
 #
-# Cần >=4.2 vì oauth_provider.py dùng InMemoryOAuthProvider + ClientRegistrationOptions
-# (OAuth 2.1 authorization server). Đã kiểm thử với fastmcp 4.2.8 (bản mới nhất trên PyPI).
-fastmcp>=4.2,<5
+# Can >=4.2 vi oauth_provider.py dung InMemoryOAuthProvider + ClientRegistrationOptions
+# (OAuth 2.1 authorization server). Ghim dung ban da kiem thu de CI tai lap duoc.
+fastmcp==4.2.8
 
-# Chỉ cần cho test (tùy chọn)
+# Chi can cho test (tuy chon)
 pytest>=8
 httpx>=0.27

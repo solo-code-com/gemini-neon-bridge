@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Iterable
@@ -53,6 +54,9 @@ GOOGLE_REDIRECT_PATTERNS: tuple[str, ...] = (
 LOCAL_REDIRECT_PATTERN = r"^http://(?:127\.0\.0\.1|localhost):\d{2,5}/\S*$"
 
 MAX_CLIENTS = max(1, int(os.environ.get("MCP_OAUTH_MAX_CLIENTS", "10") or "10"))
+REGISTER_RATE_LIMIT = max(1, int(os.environ.get("MCP_OAUTH_REGISTER_RATE", "30") or "30"))
+REGISTER_RATE_WINDOW_SECONDS = 60
+AUDIT_MAX_BYTES = max(64 * 1024, int(os.environ.get("MCP_AUDIT_MAX_BYTES", str(1024 * 1024)) or str(1024 * 1024)))
 REFRESH_TTL_DAYS = max(0, int(os.environ.get("MCP_OAUTH_REFRESH_TTL_DAYS", "30") or "30"))
 ENROLL_WINDOW_SECONDS = max(60, int(os.environ.get("MCP_OAUTH_ENROLL_SECONDS", "600") or "600"))
 DEFAULT_ENROLL_FILE = Path(__file__).parent / ".oauth_enroll"
@@ -109,6 +113,8 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         self.state_file = Path(state_file)
         self.audit_file = Path(audit_file)
         self.max_clients = MAX_CLIENTS
+        self._register_hits: list[float] = []
+        self._register_hits_lock = threading.Lock()
         self.refresh_token_ttl = REFRESH_TTL_DAYS * 24 * 60 * 60
         self.enroll_file = Path(enroll_file)
         self.redirect_patterns = [re.compile(p) for p in GOOGLE_REDIRECT_PATTERNS]
@@ -135,6 +141,20 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         redirect_uris = [str(u) for u in (client_info.redirect_uris or [])]
         if not redirect_uris:
             raise RedirectNotAllowed("Thieu redirect_uris")
+
+        now = time.time()
+        with self._register_hits_lock:
+            self._register_hits = [
+                t for t in self._register_hits if now - t < REGISTER_RATE_WINDOW_SECONDS
+            ]
+            if len(self._register_hits) >= REGISTER_RATE_LIMIT:
+                self._audit("register_rejected", reason="rate_limit", client_id=client_info.client_id)
+                raise RegistrationError(
+                    f"qua nhieu yeu cau dang ky ({REGISTER_RATE_LIMIT}/{REGISTER_RATE_WINDOW_SECONDS}s). "
+                    "Thu lai sau."
+                )
+            self._register_hits.append(now)
+
         rejected = [u for u in redirect_uris if not self.validate_redirect_uri(u)]
         if rejected:
             self._audit("register_rejected", client_id=client_info.client_id, redirect_uris=rejected)
@@ -161,7 +181,7 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
                 count=existing,
             )
             raise EnrollmentClosed(
-                "cua so dang ky da dong. Chay `MCP.bat 10` (hoac dat MCP_OAUTH_ENROLL=1) "
+                "cua so dang ky da dong. Chay `MCP.bat enroll` (hoac dat MCP_OAUTH_ENROLL=1) "
                 "de mo 10 phut roi them connector."
             )
 
@@ -270,6 +290,9 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
         record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "event": event, **fields}
         try:
             self.audit_file.parent.mkdir(parents=True, exist_ok=True)
+            # Giu audit.log co dinh kich thuoc: doi sang .1 khi vuot nguong.
+            if self.audit_file.exists() and self.audit_file.stat().st_size > AUDIT_MAX_BYTES:
+                os.replace(self.audit_file, self.audit_file.with_name(self.audit_file.name + ".1"))
             with self.audit_file.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(record, ensure_ascii=False) + "\n")
         except Exception:

@@ -568,3 +568,13 @@ test('H.5 git args tắt fsmonitor, pager và ext-diff', () => {
   assert.ok(status.includes('core.fsmonitor=false'));
   assert.ok(!status.includes('--no-ext-diff'));
 });
+
+test('H.6 git runner async dùng cho /api/packer/state', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'async-git-'));
+  const packer = new PromptPacker({
+    projectDir: dir,
+    gitRunnerAsync: async (_cwd, args) => (args[0] === 'status' ? ' M a.js' : ' 1 file changed')
+  });
+  assert.strictEqual(await packer.gitStatusShortAsync(), ' M a.js');
+  assert.strictEqual(await packer.gitDiffStatAsync(), ' 1 file changed');
+});

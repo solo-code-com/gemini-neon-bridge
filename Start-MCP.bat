@@ -36,6 +36,8 @@ if not exist "%PY%" (
 if not exist "!PID_DIR!" mkdir "!PID_DIR!"
 
 REM --- Khoa quyen file trang thai/secret tren Windows (NTFS ACL) ---
+REM Runtime dir truoc, de file sinh luc chay (dashboard_token) thua huong quyen.
+icacls "!PID_DIR!" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" >nul 2>&1
 for %%F in ("%MCP_DIR%\.oauth_state.json" "%MCP_DIR%\.secret_key" "!PID_DIR!\dashboard_token") do (
   if exist %%F icacls %%F /inheritance:r /grant:r "%USERNAME%:F" >nul 2>&1
 )

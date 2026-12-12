@@ -12,8 +12,22 @@ if errorlevel 1 (
 )
 
 REM Neu dashboard da chay san, chi mo lai bang token hien tai (khong mo instance thu 2).
+set "PID_DIR=%~dp0runtime_data"
+if not exist "!PID_DIR!" mkdir "!PID_DIR!"
+REM Khoa quyen runtime_data: file dashboard_token sinh luc chay thua huong ACL.
+icacls "!PID_DIR!" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" >nul 2>&1
+
+REM --- Nap mcp-server\.env.local (cung file voi MCP/CLI) ---
+if exist "%~dp0mcp-server\.env.local" (
+  for /f "usebackq tokens=1,* delims==" %%A in ("%~dp0mcp-server\.env.local") do (
+    set "_k=%%A"
+    if not "!_k:~0,1!"=="#" if not "%%B"=="" set "%%A=%%B"
+  )
+)
+
 set "PORT=8099"
-set "TOKEN_FILE=%~dp0runtime_data\dashboard_token"
+if defined DASHBOARD_PORT set "PORT=!DASHBOARD_PORT!"
+set "TOKEN_FILE=!PID_DIR!\dashboard_token"
 netstat -ano | findstr /R /C:":%PORT% .*LISTENING" >nul 2>nul
 if not errorlevel 1 (
   if exist "%TOKEN_FILE%" (

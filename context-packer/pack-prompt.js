@@ -13,6 +13,11 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const { DATA_ROOT } = require('./modules/paths');
+const { applyEnvLocal } = require('./modules/envLocal');
+
+// CLI doc cung file .env.local voi dashboard/MCP (process.env van thang file).
+applyEnvLocal();
+
 const { PromptPacker } = require('./modules/PromptPacker');
 const { LivingLedgerEngine } = require('./modules/LivingLedgerEngine');
 
