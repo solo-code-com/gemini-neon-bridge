@@ -130,6 +130,64 @@ test('D.6b /api/status không trả logs, chỉ meta inbox', async () => {
   }
 });
 
+test('D.6c checkMetadata từ chối scheme không phải https', async () => {
+  const http = await dash.checkMetadata('http://example.com');
+  assert.strictEqual(http.ok, false);
+  assert.match(http.error, /https/i);
+
+  const broken = await dash.checkMetadata('khong-phai-url');
+  assert.strictEqual(broken.ok, false);
+  assert.match(broken.error, /URL/i);
+
+  const empty = await dash.checkMetadata('');
+  assert.strictEqual(empty.ok, false);
+  assert.match(empty.error, /MCP_PUBLIC_HOST/);
+});
+
+test('D.6d cachedStatus dedupe in-flight và xoá cache', async () => {
+  dash.invalidateStatusCache();
+  let calls = 0;
+  const factory = async () => {
+    calls += 1;
+    return { ok: true };
+  };
+  const opts = { ttl: 5000, ok: (v) => v.ok === true };
+
+  const [first, second] = await Promise.all([
+    dash.cachedStatus('demo', opts, factory),
+    dash.cachedStatus('demo', opts, factory)
+  ]);
+  assert.strictEqual(calls, 1);
+  assert.deepStrictEqual(first, second);
+
+  await dash.cachedStatus('demo', opts, factory);
+  assert.strictEqual(calls, 1);
+
+  dash.invalidateStatusCache();
+  await dash.cachedStatus('demo', opts, factory);
+  assert.strictEqual(calls, 2);
+});
+
+test('D.6e /api/status không 500 khi MCP_PUBLIC_HOST sai scheme', async () => {
+  const prev = process.env.MCP_PUBLIC_HOST;
+  process.env.MCP_PUBLIC_HOST = 'http://example.com';
+  const { server, port } = await startServer();
+  try {
+    for (let i = 0; i < 2; i += 1) {
+      const res = await request({ port, pathName: `/api/status?token=${TOKEN}` });
+      assert.strictEqual(res.status, 200);
+      const body = JSON.parse(res.body);
+      assert.strictEqual(body.mcp.metadata.ok, false);
+      assert.match(body.mcp.metadata.error, /https/i);
+    }
+  } finally {
+    server.close();
+    if (prev === undefined) delete process.env.MCP_PUBLIC_HOST;
+    else process.env.MCP_PUBLIC_HOST = prev;
+    dash.invalidateStatusCache();
+  }
+});
+
 test('D.5 rootsSummary ─æ├ính dß║Ñu alias kh├┤ng tß╗ôn tß║íi', () => {
   const roots = dash.rootsSummary(path.join(__dirname, 'khong-co-roots.json'));
   assert.ok(roots.some((r) => r.alias === 'workspace' && r.builtin));

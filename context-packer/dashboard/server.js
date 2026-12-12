@@ -263,18 +263,66 @@ function processRunning(name) {
 function checkMetadata(url) {
   return new Promise((resolve) => {
     if (!url) return resolve({ ok: false, status: 0, error: 'chua cau hinh MCP_PUBLIC_HOST' });
+    // https.get nem dong bo voi scheme khac (vd MCP_PUBLIC_HOST=http://...),
+    // va /api/status bi poll lien tuc nen mot URL sai se thanh 500 moi lan.
+    let target;
+    try {
+      target = new URL(`${url}/.well-known/oauth-authorization-server`);
+    } catch (_) {
+      return resolve({ ok: false, status: 0, error: 'MCP_PUBLIC_HOST khong phai URL hop le' });
+    }
+    if (target.protocol !== 'https:') {
+      return resolve({ ok: false, status: 0, error: 'MCP_PUBLIC_HOST phai dung https://' });
+    }
     const started = Date.now();
-    const req = https.get(
-      `${url}/.well-known/oauth-authorization-server`,
-      { headers: { 'User-Agent': UA }, timeout: 6000 },
-      (res) => {
-        res.resume();
-        resolve({ ok: res.statusCode === 200, status: res.statusCode, ms: Date.now() - started });
-      }
-    );
+    let req;
+    try {
+      req = https.get(
+        target,
+        { headers: { 'User-Agent': UA }, timeout: 6000 },
+        (res) => {
+          res.resume();
+          resolve({ ok: res.statusCode === 200, status: res.statusCode, ms: Date.now() - started });
+        }
+      );
+    } catch (err) {
+      resolve({ ok: false, status: 0, error: err.code || err.message });
+      return;
+    }
     req.on('timeout', () => { req.destroy(); resolve({ ok: false, status: 0, error: 'timeout' }); });
     req.on('error', (err) => resolve({ ok: false, status: 0, error: err.code || err.message }));
   });
+}
+
+// /api/status duoc poll moi 6 giay: cache ket qua dat de khong spawn `tasklist`
+// hay goi HTTPS moi lan. Giu promise dang chay trong cache nen cac poll chong
+// nhau dung chung mot lan kiem tra thay vi ban them request.
+const STATUS_CACHE = new Map(); // key -> { at, ttl, promise }
+const STATUS_METADATA_TTL_MS = 30_000;
+const STATUS_PROCESS_TTL_MS = 15_000;
+const STATUS_FAIL_TTL_MS = 5_000; // loi/timeout: thu lai som de dashboard tu hoi
+
+function cachedStatus(key, opts, factory) {
+  const now = Date.now();
+  const hit = STATUS_CACHE.get(key);
+  if (hit && now - hit.at < hit.ttl) return hit.promise;
+  const entry = { at: now, ttl: opts.ttl, promise: null };
+  entry.promise = Promise.resolve()
+    .then(factory)
+    .then((value) => {
+      if (!opts.ok(value)) entry.ttl = Math.min(opts.ttl, STATUS_FAIL_TTL_MS);
+      return value;
+    })
+    .catch((err) => {
+      STATUS_CACHE.delete(key);
+      throw err;
+    });
+  STATUS_CACHE.set(key, entry);
+  return entry.promise;
+}
+
+function invalidateStatusCache() {
+  STATUS_CACHE.clear();
 }
 
 function readJson(file) {
@@ -639,8 +687,16 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
       if (req.method === 'GET' && url.pathname === '/api/status') {
         const [mcpUp, tunnelUp, metadata] = await Promise.all([
           portListening(cfg.mcpPort),
-          processRunning('cloudflared'),
-          checkMetadata(cfg.publicHost)
+          cachedStatus(
+            'process:cloudflared',
+            { ttl: STATUS_PROCESS_TTL_MS, ok: (v) => v === true },
+            () => processRunning('cloudflared')
+          ),
+          cachedStatus(
+            `metadata:${cfg.publicHost}`,
+            { ttl: STATUS_METADATA_TTL_MS, ok: (v) => Boolean(v && v.ok) },
+            () => checkMetadata(cfg.publicHost)
+          )
         ]);
         json(200, {
           now: new Date().toISOString(),
@@ -726,10 +782,12 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
         }
 
         if (url.pathname === '/api/start') {
+          invalidateStatusCache();
           json(200, runBat('Start-MCP.bat'));
           return;
         }
         if (url.pathname === '/api/stop') {
+          invalidateStatusCache();
           json(200, runBat('Stop-MCP.bat'));
           return;
         }
@@ -743,12 +801,15 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
           const args = action === 'remove'
             ? ['remove', alias]
             : ['add', alias, String(payload.path || '')];
-          json(200, { action, alias, ...(await runRootsCli(args)) });
+          const result = await runRootsCli(args);
+          invalidateStatusCache();
+          json(200, { action, alias, ...result });
           return;
         }
 
         if (url.pathname === '/api/accounts') {
           const entry = saveAccount(payload);
+          invalidateStatusCache();
           json(200, { ok: true, clientId: String(payload.clientId || '').trim(), account: entry });
           return;
         }
@@ -932,6 +993,9 @@ module.exports = {
   readLogs,
   readEnvLocal,
   rootsSummary,
+  checkMetadata,
+  cachedStatus,
+  invalidateStatusCache,
   INBOX_DIR,
   readInboxItems,
   inboxSummary,
