@@ -26,6 +26,16 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 - **`list_symbols` sạch nhiễu hơn:** regex JS/TS chỉ bắt khai báo ở cột 0 và chỉ
   áp cho `.js/.jsx/.ts/.tsx/.mjs/.cjs`; `.html/.css/.yaml/.json` trả mục lục
   rỗng thay vì "symbol" giả. `include_private_fn=False` giữ `__dunder__`.
+- **Dashboard không treo khi mở hộp chọn thư mục:** dùng `execFile` thay
+  `spawnSync`, nên hộp thoại 60 giây không chặn event loop của dashboard.
+- **`manage_auth.py` đọc `mcp-server/.env.local`** (biến môi trường vẫn thắng),
+  nên probe cổng MCP đúng khi chạy trực tiếp ngoài `MCP.bat`; port sai/ngoài
+  1–65535 rơi về `8091`.
+- **Header `read_file_lines` chính xác khi cắt giữa chừng:** báo `Lines s+` thay
+  vì `Lines s-e` dù byte budget đã dừng sớm; `search_code` kiểm deadline mỗi
+  100 dòng thay vì 500.
+- **Không sập khi `.secret_key` không ghi được:** máy read-only dùng token trong
+  RAM và cảnh báo, thay vì ném lỗi lúc import.
 
 ### Removed
 
@@ -53,6 +63,8 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
   lại `.oauth_state.json`/`audit.log` vừa ghi/sau khi xoay.
 - `/api/status` kiểm tra `MCP_PUBLIC_HOST` phải là `https://` trước khi gọi
   metadata, nên cấu hình sai scheme trả `error` thay vì 500 mỗi lần poll.
+- `/api/logs?limit=` không hợp lệ bị kẹp về 1–500 (mặc định 80) thay vì
+  `slice(NaN)` trả toàn bộ log; cổng dashboard sai bị từ chối thay vì `listen(NaN)`.
 
 ### Performance
 

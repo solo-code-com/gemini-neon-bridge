@@ -312,6 +312,7 @@ Biến môi trường chính:
 | `MCP_PUBLIC_HOST` | placeholder | Domain public của MCP server |
 | `MCP_AUTH_MODE` | `both` khi có host | `oauth` / `both` / `path` (không khuyến nghị) |
 | `MCP_PORT` | `8091` | Port server nội bộ |
+| `DASHBOARD_PORT` | `8099` | Port dashboard local (Dashboard.bat/server.js) |
 | `MCP_SERVER_NAME` | `Solo-Code-ReadLocal` | `serverInfo.name` |
 | `MCP_ROOTS_FILE` | `mcp-server/roots.json` | Danh sách thư mục thêm |
 | `MCP_OAUTH_MAX_CLIENTS` | `10` | Số client DCR tối đa; vượt → 403 + audit |
@@ -328,7 +329,7 @@ Kiểm chứng:
 cd context-packer; npm run check; npm test
 ```
 
-Kỳ vọng: 161 passed + 2 skipped (test symlink cần quyền tạo symlink), 82 test
+Kỳ vọng: 168 passed + 2 skipped (test symlink cần quyền tạo symlink), 85 test
 Node pass.
 
 ---
