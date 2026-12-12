@@ -17,6 +17,9 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 - **`find_files`** trả đường dẫn POSIX và resolve một lần mỗi file.
 - **`search_code`** đặt deadline trước khi walk và đọc file theo dòng, nên dự án
   lớn không còn vượt ngân sách thời gian.
+- **Báo khi kết quả bị cắt:** `find_files` (trần 300 / ~3 giây) và `search_code`
+  (trần `max_hits` / ~3 giây) thêm mục `<truncated>` ở cuối danh sách thay vì im
+  lặng bỏ bớt; `search_code` đánh dấu `"truncated": true`.
 
 ### Removed
 
@@ -35,13 +38,20 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 - Tiêu đề inbox được sanitize trước khi render dashboard.
 - Giới hạn `/register` (30 request/phút) và xoay `audit.log` khi vượt 1 MB.
 - `runtime_data` được khoá NTFS ACL khi Start/Dashboard, nên `dashboard_token`
-  sinh lúc chạy cũng chỉ user hiện tại đọc được.
+  sinh lúc chạy cũng chỉ user hiện tại đọc được. `.env.local` (chứa
+  `CF_TUNNEL_TOKEN`), `audit.log`, `.oauth_enroll` cũng được khoá; server tự khoá
+  lại `.oauth_state.json`/`audit.log` vừa ghi/sau khi xoay.
+- `/api/status` kiểm tra `MCP_PUBLIC_HOST` phải là `https://` trước khi gọi
+  metadata, nên cấu hình sai scheme trả `error` thay vì 500 mỗi lần poll.
 
 ### Performance
 
 - `/api/status` không còn đọc log và chỉ đọc dòng meta của inbox (cache theo
   mtime/size từng file). `/api/packer/state` chạy `git status`/`git diff` song
   song, không block event loop.
+- `/api/status` cache kết quả metadata (~30 giây) và kiểm tra `cloudflared`
+  (~15 giây), dedupe request đang chạy nên poll 6 giây không spawn `tasklist`
+  hay gọi HTTPS liên tục; cache bị xoá khi Start/Stop/đổi roots/đổi tài khoản.
 - CI có thêm job `mcp-server` trên Windows; `fastmcp` ghim `4.2.8`.
 
 ## [2.2.0] - 2026-12-11

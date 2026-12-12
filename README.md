@@ -277,13 +277,16 @@ Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy �
   nếu chạm file bị chặn hoặc dùng magic pathspec (`:...`); mọi lệnh git tắt
   `fsmonitor`/`ext-diff`/`pager`.
 - `find_files` và `list_dir` kiểm tra lại blocklist sau khi resolve symlink.
+- `find_files`/`search_code` có ngân sách ~3 giây và trần kết quả; khi bị cắt,
+  danh sách có thêm mục `<truncated>` ở cuối để biết phải thu hẹp truy vấn.
 - Dashboard chỉ nghe `127.0.0.1`; `?token=` được đổi thành `302 /` + cookie
   `HttpOnly; SameSite=Strict`; HTML có CSP + `X-Frame-Options: DENY`; POST cần
   token hoặc Origin loopback.
 - Prompt packer escape XML cho task, git output, ledger. Dashboard không ghi vào
   dự án: MCP là nơi duy nhất ghi `runtime_data/inbox` qua `submit_task_spec`.
-- `Start-MCP.bat` khoá ACL NTFS cho state/token/secret và truyền tunnel token
-  qua biến môi trường thay vì argv.
+- `Start-MCP.bat`/`Dashboard.bat` khoá ACL NTFS cho `.env.local`, OAuth
+  state/enroll, `audit.log`, token/secret; file sinh lúc chạy được server tự
+  khoá lại. Tunnel token truyền qua biến môi trường thay vì argv.
 
 Chi tiết: [SECURITY.md](SECURITY.md).
 
