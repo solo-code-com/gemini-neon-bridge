@@ -191,6 +191,7 @@ MAX_BYTES = 350_000  # Tối đa 350 KB / lần đọc đơn
 MAX_BATCH_BYTES = 500_000  # Tối đa 500 KB cho 1 lần đọc gộp nhiều vùng
 MAX_BATCH_TARGETS = 10
 MAX_FIND_RESULTS = 300
+MAX_FIND_SECONDS = 3.0
 MAX_SLICE_LINES = 2500
 DEFAULT_SLICE_LINES = 1000
 MAX_SLICE_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
@@ -201,6 +202,38 @@ MAX_SEARCH_SECONDS = 3.0
 MAX_SYMBOLS = 450
 MAX_SEARCH_HITS = 120
 SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9_./~^][A-Za-z0-9_./~^-]{0,63}$")
+
+# Khi ket qua bi cat (gioi han so luong hoac het ngan sach thoi gian), chen mot
+# muc danh dau thay vi im lang bo bot. Giu nguyen kieu list[...] de khong pha
+# client dang doc ket qua.
+TRUNCATED_MARK = "<truncated>"
+
+
+def _find_truncated_note(reason: str) -> str:
+    detail = (
+        f"da dat gioi han {MAX_FIND_RESULTS} ket qua"
+        if reason == "cap"
+        else f"da het ngan sach {MAX_FIND_SECONDS:g} giay"
+    )
+    return (
+        f"{TRUNCATED_MARK} {detail}; thu hep 'pattern', giam 'max_depth' "
+        "hoac chia nho thu muc."
+    )
+
+
+def _search_truncated_hit(reason: str, limit: int) -> dict[str, object]:
+    detail = (
+        f"da dat gioi han {limit} ket qua"
+        if reason == "hits"
+        else f"da het ngan sach {MAX_SEARCH_SECONDS:g} giay"
+    )
+    return {
+        "file": TRUNCATED_MARK,
+        "line": 0,
+        "text": f"{detail}; thu hep 'path_prefix'/'glob' hoac dung 'query' cu the hon.",
+        "truncated": True,
+    }
+
 
 KEY_FILE = Path(__file__).parent / ".secret_key"
 if KEY_FILE.exists():
@@ -557,20 +590,28 @@ def find_files(root: str = "", pattern: str = "*", max_depth: int = 5) -> list[s
     results: list[str] = []
     base_depth = len(base.parts)
     harness_prefixes = _harness_ignored_prefixes(base)
+    # Ngan sach thoi gian tao TRUOC khi walk, giong search_code: cay thu muc lon
+    # (hoac o mang) khong duoc phep treo tool vo han.
+    deadline = time.monotonic() + MAX_FIND_SECONDS
+    truncated = ""
 
     for dirpath, dirnames, filenames in os.walk(base):
+        if time.monotonic() >= deadline:
+            truncated = _find_truncated_note("budget")
+            break
         current = Path(dirpath)
         depth = len(current.parts) - base_depth
         rel_dir = _rel_posix(current, base)
         if depth >= max_depth:
             dirnames[:] = []
         else:
-            dirnames[:] = [
+            # Sap xep de ket qua bi cat (cap/ngan sach) van on dinh giua cac lan goi.
+            dirnames[:] = sorted(
                 d for d in dirnames
                 if not _is_ignored_dir(f"{rel_dir}/{d}" if rel_dir else d, d, harness_prefixes)
-            ]
+            )
 
-        for fname in filenames:
+        for fname in sorted(filenames):
             candidate = current / fname
             if _is_blocked_file(candidate):
                 continue
@@ -586,8 +627,14 @@ def find_files(root: str = "", pattern: str = "*", max_depth: int = 5) -> list[s
                 if resolved.is_relative_to(base):
                     results.append(resolved.relative_to(base).as_posix())
                     if len(results) >= MAX_FIND_RESULTS:
-                        return sorted(results)
-    return sorted(results)
+                        truncated = _find_truncated_note("cap")
+                        break
+        if truncated:
+            break
+    results.sort()
+    if truncated:
+        results.append(truncated)
+    return results
 
 
 def _read_numbered_slice(
@@ -835,10 +882,12 @@ def search_code(
     # ngon het ngan sach thoi gian truoc khi doc file dau tien.
     deadline = time.monotonic() + MAX_SEARCH_SECONDS
     harness_prefixes = _harness_ignored_prefixes(base)
+    stop: dict[str, str] = {"reason": ""}
 
     def scan_file(fpath: Path) -> bool:
         """Quet mot file; tra ve False khi het deadline/du hit."""
         if time.monotonic() >= deadline:
+            stop["reason"] = "budget"
             return False
         try:
             resolved = fpath.resolve()
@@ -858,6 +907,7 @@ def search_code(
             with resolved.open("r", encoding="utf-8-sig", errors="replace") as fh:
                 for idx, line in enumerate(fh, start=1):
                     if idx % 500 == 0 and time.monotonic() >= deadline:
+                        stop["reason"] = "budget"
                         return False
                     line = line.rstrip("\r\n")
                     matched = (
@@ -868,24 +918,31 @@ def search_code(
                     if matched:
                         hits.append({"file": rel, "line": idx, "text": line.strip()[:240]})
                         if len(hits) >= limit:
+                            stop["reason"] = "hits"
                             return False
         except OSError:
             return True
         return True
+
+    def finish() -> list[dict[str, object]]:
+        if stop["reason"]:
+            hits.append(_search_truncated_hit(stop["reason"], limit))
+        return hits
 
     if search_root.is_file():
         candidates = [search_root]
         for fpath in candidates:
             if not scan_file(fpath):
                 break
-        return hits
+        return finish()
 
     if not search_root.is_dir():
         raise ValueError("path_prefix khong ton tai.")
 
     for dirpath, dirnames, filenames in os.walk(search_root):
         if time.monotonic() >= deadline:
-            return hits
+            stop["reason"] = "budget"
+            return finish()
         current = Path(dirpath)
         rel_dir = _rel_posix(current, base)
         dirnames[:] = sorted(
@@ -897,8 +954,8 @@ def search_code(
             if _is_blocked_file(candidate) or not fnmatch.fnmatch(fname, glob):
                 continue
             if not scan_file(candidate):
-                return hits
-    return hits
+                return finish()
+    return finish()
 
 
 def _git_argv(args: list[str]) -> list[str]:

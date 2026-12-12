@@ -420,8 +420,23 @@ def test_search_code_dung_khi_qua_deadline(tmp_path, monkeypatch):
 
     monkeypatch.setattr(m.time, "monotonic", fake_monotonic)
     hits = _raw(m.search_code)(root="workspace", query="needle")
-    assert len(hits) == 1
+    # a.py khop truoc khi het gio; muc cuoi la dau hieu bi cat, khong phai hit.
     assert hits[0]["file"] == "a.py"
+    assert len(hits) == 2
+    assert hits[1]["truncated"] is True
+    assert hits[1]["file"] == m.TRUNCATED_MARK
+
+
+def test_search_code_bao_khi_dat_gioi_han_hit(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "many.txt").write_text("needle\n" * 50, encoding="utf-8")
+
+    hits = _raw(m.search_code)(root="workspace", query="needle", max_hits=3)
+    assert [h["line"] for h in hits[:3]] == [1, 2, 3]
+    assert len(hits) == 4
+    assert hits[-1]["truncated"] is True
+    assert hits[-1]["file"] == m.TRUNCATED_MARK
+    assert "gioi han 3" in hits[-1]["text"]
 
 
 # ------------------------------- A0: search scope, .harness.lock, POSIX path
@@ -476,6 +491,36 @@ def test_find_files_tra_ve_posix_tren_windows(tmp_path, monkeypatch):
     found = _raw(m.find_files)(root="workspace", pattern="*.py")
     assert found == ["pkg/mod.py"]
     assert "\\" not in found[0]
+
+
+def test_find_files_dung_khi_qua_deadline(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "a.py").write_text("x", encoding="utf-8")
+
+    calls = {"n": 0}
+
+    def fake_monotonic():
+        calls["n"] += 1
+        # Lan 1 tao deadline; lan 2 (dau walk) da coi nhu het gio.
+        return 0.0 if calls["n"] <= 1 else 10.0
+
+    monkeypatch.setattr(m.time, "monotonic", fake_monotonic)
+    found = _raw(m.find_files)(root="workspace", pattern="*.py")
+    assert len(found) == 1
+    assert found[0].startswith(m.TRUNCATED_MARK)
+
+
+def test_find_files_bao_khi_dat_gioi_han(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    src = tmp_path / "src"
+    src.mkdir()
+    for index in range(m.MAX_FIND_RESULTS + 5):
+        (src / f"f{index:04d}.py").write_text("x", encoding="utf-8")
+
+    found = _raw(m.find_files)(root="workspace", pattern="*.py")
+    assert len(found) == m.MAX_FIND_RESULTS + 1
+    assert found[-1].startswith(m.TRUNCATED_MARK)
+    assert found[: m.MAX_FIND_RESULTS] == sorted(found[: m.MAX_FIND_RESULTS])
 
 
 def test_list_symbols_loc_private_theo_ten(tmp_path, monkeypatch):
