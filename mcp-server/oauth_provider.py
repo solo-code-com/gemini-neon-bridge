@@ -165,6 +165,36 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
             return False
         return until > time.time()
 
+    def _authorized_client_ids(self) -> set[str]:
+        """Client da tung duoc cap access/refresh token (da lien ket that su)."""
+        ids: set[str] = set()
+        for token in list(self.access_tokens.values()):
+            client_id = getattr(token, "client_id", None)
+            if client_id:
+                ids.add(client_id)
+        for token in list(self.refresh_tokens.values()):
+            client_id = getattr(token, "client_id", None)
+            if client_id:
+                ids.add(client_id)
+        return ids
+
+    def _evict_oldest_unused_client(self) -> bool:
+        """Khi day slot: xoa client cu nhat chua tung duoc cap token.
+
+        Client vua dang ky nam cuoi dict va khong bao gio bi chon, nen mot ke
+        quet /register truoc khi nguoi dung lien ket khong chiem duoc het cho.
+        Tra ve True neu da xoa duoc mot slot.
+        """
+        authorized = self._authorized_client_ids()
+        unused = [client_id for client_id in self.clients if client_id not in authorized]
+        if not unused:
+            return False
+        victim = unused[0]
+        self.clients.pop(victim, None)
+        for code in [c for c, v in self.auth_codes.items() if getattr(v, "client_id", None) == victim]:
+            self.auth_codes.pop(code, None)
+        return True
+
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         redirect_uris = [str(u) for u in (client_info.redirect_uris or [])]
         if not redirect_uris:
@@ -188,7 +218,30 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
             self._audit("register_rejected", client_id=client_info.client_id, redirect_uris=rejected)
             raise RedirectNotAllowed(f"redirect_uri khong duoc phep: {rejected[0]}")
 
+        # Cua so dang ky dong sau lan LIEN KET dau (da co token), khong phai chi
+        # sau lan dang ky dau: nho vay ke quet /register truoc khi user link khong
+        # khoa duoc duong vao cua user.
+        if self._authorized_client_ids() and not self.enrollment_open():
+            self._audit(
+                "register_rejected",
+                reason="enrollment_closed",
+                client_id=client_info.client_id,
+                count=len(self.clients),
+            )
+            raise EnrollmentClosed(
+                "cua so dang ky da dong. Chay `MCP.bat enroll` (hoac dat MCP_OAUTH_ENROLL=1) "
+                "de mo 10 phut roi them connector."
+            )
+
         existing = len(getattr(self, "clients", {}) or {})
+        if existing >= self.max_clients and self._evict_oldest_unused_client():
+            self._audit(
+                "client_evicted",
+                reason="client_cap",
+                client_id=client_info.client_id,
+                count=existing,
+            )
+            existing = len(self.clients)
         if existing >= self.max_clients:
             self._audit(
                 "register_rejected",
@@ -199,18 +252,6 @@ class FileBackedOAuthProvider(InMemoryOAuthProvider):
             raise MaxClientsReached(
                 f"da dat gioi han {self.max_clients} client. Xoa client cu bang manage_auth.py "
                 "hoac dat MCP_OAUTH_MAX_CLIENTS cao hon."
-            )
-
-        if existing > 0 and not self.enrollment_open():
-            self._audit(
-                "register_rejected",
-                reason="enrollment_closed",
-                client_id=client_info.client_id,
-                count=existing,
-            )
-            raise EnrollmentClosed(
-                "cua so dang ky da dong. Chay `MCP.bat enroll` (hoac dat MCP_OAUTH_ENROLL=1) "
-                "de mo 10 phut roi them connector."
             )
 
         await super().register_client(client_info)

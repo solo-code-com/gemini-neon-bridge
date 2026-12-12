@@ -126,14 +126,17 @@ def test_max_clients_mac_dinh_hop_le():
     assert oauth_provider.MAX_CLIENTS >= 1
 
 
-def test_dcr_tu_choi_khi_vuot_max_clients(tmp_path):
+def test_dcr_tu_choi_khi_vuot_max_clients(tmp_path, monkeypatch):
     pytest.importorskip("fastmcp")
     import asyncio
+    import time
 
+    from mcp.server.auth.provider import AccessToken
     from mcp.shared.auth import OAuthClientInformationFull
 
     from oauth_provider import FileBackedOAuthProvider, MaxClientsReached
 
+    monkeypatch.setenv("MCP_OAUTH_ENROLL", "1")
     provider = FileBackedOAuthProvider(
         base_url="https://example.test",
         state_file=tmp_path / "state.json",
@@ -149,15 +152,20 @@ def test_dcr_tu_choi_khi_vuot_max_clients(tmp_path):
         )
 
     asyncio.run(provider.register_client(client(1)))
+    # Client duy nhat da co token -> khong duoc duoi de lay slot.
+    provider.access_tokens["access-1"] = AccessToken(
+        token="access-1", client_id="client-1", scopes=[], expires_at=int(time.time()) + 3600
+    )
     with pytest.raises(MaxClientsReached):
         asyncio.run(provider.register_client(client(2)))
 
 
-def test_enrollment_window_mac_dinh_dong_sau_client_dau(tmp_path):
+def test_enrollment_window_dong_sau_khi_client_dau_duoc_cap_token(tmp_path):
     pytest.importorskip("fastmcp")
     import asyncio
     import time
 
+    from mcp.server.auth.provider import AccessToken
     from mcp.shared.auth import OAuthClientInformationFull
 
     from oauth_provider import EnrollmentClosed, FileBackedOAuthProvider
@@ -176,14 +184,67 @@ def test_enrollment_window_mac_dinh_dong_sau_client_dau(tmp_path):
             redirect_uris=["https://oauth-redirect.googleusercontent.com/r/app"],
         )
 
-    # Client dau tien (bootstrap) duoc phep du cua so dong.
+    # Chua co token: dang ky van mo, nen ke quet /register truoc khi user lien
+    # ket khong khoa duoc duong vao cua user.
     asyncio.run(provider.register_client(client(1)))
-    with pytest.raises(EnrollmentClosed):
-        asyncio.run(provider.register_client(client(2)))
-
-    enroll_file.write_text(str(int(time.time()) + 600), encoding="utf-8")
     asyncio.run(provider.register_client(client(2)))
     assert len(provider.clients) == 2
+
+    # Client da duoc cap token = da lien ket that su -> cua so dong.
+    provider.access_tokens["access-1"] = AccessToken(
+        token="access-1", client_id="client-1", scopes=[], expires_at=int(time.time()) + 3600
+    )
+    with pytest.raises(EnrollmentClosed):
+        asyncio.run(provider.register_client(client(3)))
+
+    enroll_file.write_text(str(int(time.time()) + 600), encoding="utf-8")
+    asyncio.run(provider.register_client(client(3)))
+    assert len(provider.clients) == 3
+
+
+def test_register_day_slot_thi_duoi_client_chua_lien_ket(tmp_path):
+    pytest.importorskip("fastmcp")
+    import asyncio
+    import time
+
+    from mcp.server.auth.provider import AccessToken
+    from mcp.shared.auth import OAuthClientInformationFull
+
+    from oauth_provider import FileBackedOAuthProvider, MaxClientsReached
+
+    provider = FileBackedOAuthProvider(
+        base_url="https://example.test",
+        state_file=tmp_path / "state.json",
+        audit_file=tmp_path / "audit.log",
+        enroll_file=tmp_path / "enroll",
+    )
+    provider.max_clients = 2
+
+    def client(index: int) -> OAuthClientInformationFull:
+        return OAuthClientInformationFull(
+            client_id=f"client-{index}",
+            redirect_uris=["https://oauth-redirect.googleusercontent.com/r/app"],
+        )
+
+    asyncio.run(provider.register_client(client(1)))
+    asyncio.run(provider.register_client(client(2)))
+    # Client 1 da duoc cap token -> khong bi duoi.
+    provider.access_tokens["access-1"] = AccessToken(
+        token="access-1", client_id="client-1", scopes=[], expires_at=int(time.time()) + 3600
+    )
+
+    (tmp_path / "enroll").write_text(str(int(time.time()) + 600), encoding="utf-8")
+    asyncio.run(provider.register_client(client(3)))
+    assert set(provider.clients) == {"client-1", "client-3"}
+    assert "access-1" in provider.access_tokens
+
+    # Moi slot da co token -> khong con client "chua lien ket" nao de duoi.
+    provider.access_tokens["access-3"] = AccessToken(
+        token="access-3", client_id="client-3", scopes=[], expires_at=int(time.time()) + 3600
+    )
+    with pytest.raises(MaxClientsReached):
+        asyncio.run(provider.register_client(client(4)))
+    assert set(provider.clients) == {"client-1", "client-3"}
 
 
 def test_load_bo_refresh_token_het_han(tmp_path):
