@@ -204,7 +204,8 @@ Click **Dashboard.bat** (hoặc `cd context-packer && npm run start:dashboard`) 
 `http://127.0.0.1:8099`. Ba tab:
 
 - **Quản trị MCP:** trạng thái server/tunnel/metadata/connector, Start–Stop,
-  quản lý thư mục đọc, **gắn nhãn tài khoản Gemini + quota thủ công**, xem log JSONL.
+  quản lý thư mục đọc, **gắn nhãn tài khoản Gemini + quota thủ công**, xem log
+  JSONL và **nhật ký OAuth** (`audit.log`: register/authorize/token/revoke).
 - **Context Packer:** chọn `cwd`, đóng gói + copy prompt, lưu phản hồi (web/ide)
   kèm cập nhật ledger, xem/reset ledger và 6 lượt gần nhất.
 - **Inbox:** đề bài Gemini gửi xuống qua tool `submit_task_spec`; badge số việc
@@ -329,7 +330,7 @@ Kiểm chứng:
 cd context-packer; npm run check; npm test
 ```
 
-Kỳ vọng: 168 passed + 2 skipped (test symlink cần quyền tạo symlink), 85 test
+Kỳ vọng: 168 passed + 2 skipped (test symlink cần quyền tạo symlink), 86 test
 Node pass.
 
 ---

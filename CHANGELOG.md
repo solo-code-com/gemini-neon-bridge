@@ -6,6 +6,12 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 
 ## [Unreleased]
 
+### Added
+
+- **Dashboard xem `audit.log`:** mục “Nhật ký OAuth” đọc GET `/api/audit`
+  (JSONL: register/authorize/token/revoke), lọc theo event và kẹp `limit`
+  1–500. Chỉ đọc đuôi file, không tải cả log vào bộ nhớ.
+
 ### Changed
 
 - **Bỏ root `projects` hardcode:** chỉ còn `workspace` built-in; mọi dự án khai
@@ -65,6 +71,8 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
   metadata, nên cấu hình sai scheme trả `error` thay vì 500 mỗi lần poll.
 - `/api/logs?limit=` không hợp lệ bị kẹp về 1–500 (mặc định 80) thay vì
   `slice(NaN)` trả toàn bộ log; cổng dashboard sai bị từ chối thay vì `listen(NaN)`.
+- CI ghim `actions/checkout`, `actions/setup-node`, `actions/setup-python` theo
+  commit SHA thay vì tag `v7` (tag có thể bị trỏ lại).
 
 ### Performance
 
