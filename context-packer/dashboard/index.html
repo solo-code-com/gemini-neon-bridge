@@ -82,7 +82,7 @@
   .kv { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
   .kv .k { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
   .kv .v { font-size: 14px; margin-top: 3px; }
-  #logs { max-height: 420px; overflow: auto; font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; }
+  #logs, #auditLogs { max-height: 420px; overflow: auto; font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; }
   .logline { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px dashed #1e242d; }
   .logline:last-child { border-bottom: none; }
   .logts { color: #6f7b8c; white-space: nowrap; }
@@ -229,6 +229,17 @@
             <span class="muted mono" id="logFile"></span>
           </div>
           <div id="logs"></div>
+        </div>
+      </details>
+      <details>
+        <summary>Nhật ký OAuth (audit.log)</summary>
+        <div class="body">
+          <div class="row" style="margin-bottom:10px">
+            <input id="auditEvent" placeholder="lọc event (vd register_rejected)" size="26" />
+            <button id="reloadAudit">Tải audit</button>
+            <span class="muted mono" id="auditFile"></span>
+          </div>
+          <div id="auditLogs"></div>
         </div>
       </details>
     </section>
@@ -564,6 +575,39 @@
       renderLogs(await api('/api/logs?' + q.toString()));
     } catch (err) {
       toast('Không đọc được log: ' + err.message);
+    }
+  }
+
+  function renderAudit(payload) {
+    const records = payload.records || [];
+    $('auditFile').textContent = payload.file ? payload.file.split(/[\\/]/).pop() : 'chưa có audit.log';
+    if (!records.length) {
+      $('auditLogs').innerHTML = '<div class="muted">Không có bản ghi.</div>';
+      return;
+    }
+    $('auditLogs').innerHTML = records.slice().reverse().map((r) => {
+      const time = r.ts ? new Date(r.ts).toLocaleString('vi-VN') : '—';
+      const fields = { ...r };
+      delete fields.ts;
+      delete fields.event;
+      const detail = Object.keys(fields).length ? ' ' + JSON.stringify(fields) : '';
+      return `<div class="logline">
+        <span class="logts">${esc(time)}</span>
+        <span class="lvl info">oauth</span>
+        <span class="msg"><span class="evt">${esc(r.event || '?')}</span>${esc(detail)}</span>
+      </div>`;
+    }).join('');
+  }
+
+  async function loadAudit() {
+    const q = new URLSearchParams();
+    q.set('limit', '120');
+    const event = $('auditEvent').value.trim();
+    if (event) q.set('event', event);
+    try {
+      renderAudit(await api('/api/audit?' + q.toString()));
+    } catch (err) {
+      toast('Không đọc được audit: ' + err.message);
     }
   }
 
@@ -1065,6 +1109,8 @@
   $('browseRoot').addEventListener('click', browseRoot);
   $('reloadLogs').addEventListener('click', loadLogs);
   $('logEvent').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadLogs(); });
+  $('reloadAudit').addEventListener('click', loadAudit);
+  $('auditEvent').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadAudit(); });
 
   $('loadPacker').addEventListener('click', loadPackerState);
   $('packBtn').addEventListener('click', doPack);

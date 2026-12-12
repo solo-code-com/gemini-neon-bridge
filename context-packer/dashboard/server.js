@@ -48,6 +48,9 @@ const OAUTH_STATE_FILE = process.env.MCP_OAUTH_STATE_FILE
 const ACCOUNTS_FILE = process.env.MCP_ACCOUNTS_FILE
   ? path.resolve(process.env.MCP_ACCOUNTS_FILE)
   : path.join(DATA_ROOT, 'accounts.json');
+const AUDIT_FILE = process.env.MCP_AUDIT_FILE
+  ? path.resolve(process.env.MCP_AUDIT_FILE)
+  : path.join(MCP_DIR, 'audit.log');
 
 // ---------------------------------------------------------------- helpers
 function httpError(status, message) {
@@ -244,6 +247,25 @@ function readLogs({ limit = 80, level = '', event = '' } = {}) {
     } catch (_) { /* dòng hỏng thì bỏ */ }
   }
   return { file, records: records.slice(Math.max(0, records.length - cap)) };
+}
+
+// `audit.log` là JSONL do MCP server ghi (register/authorize/token/revoke).
+// Chỉ đọc đuôi file: file có thể lớn sau nhiều lần thử connector.
+function readAudit({ limit = 100, event = '' } = {}) {
+  const cap = clampLimit(limit, 100, 500);
+  const raw = readTail(AUDIT_FILE, 512 * 1024);
+  const records = [];
+  for (const line of tailLines(raw, 4000)) {
+    try {
+      const rec = JSON.parse(line);
+      if (event && !String(rec.event || '').includes(event)) continue;
+      records.push(rec);
+    } catch (_) { /* dòng hỏng thì bỏ */ }
+  }
+  return {
+    file: fs.existsSync(AUDIT_FILE) ? AUDIT_FILE : null,
+    records: records.slice(Math.max(0, records.length - cap))
+  };
 }
 
 function portListening(port, timeoutMs = 400) {
@@ -741,6 +763,14 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
         return;
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/audit') {
+        json(200, readAudit({
+          limit: clampLimit(url.searchParams.get('limit'), 100, 500),
+          event: url.searchParams.get('event') || ''
+        }));
+        return;
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/accounts') {
         json(200, accountsPayload());
         return;
@@ -1013,6 +1043,7 @@ module.exports = {
   tailLines,
   clampLimit,
   readLogs,
+  readAudit,
   readEnvLocal,
   rootsSummary,
   checkMetadata,
@@ -1025,6 +1056,7 @@ module.exports = {
   sanitizeTitle,
   accountsPayload,
   ACCOUNTS_FILE,
+  AUDIT_FILE,
   HOST,
   DEFAULT_PORT
 };

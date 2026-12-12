@@ -18,6 +18,7 @@ process.env.MCP_PUBLIC_HOST = '';
 // Cô lập OAuth state + nhãn tài khoản cho test.
 process.env.MCP_OAUTH_STATE_FILE = path.join(process.env.NEON_BRIDGE_HOME, 'oauth_state.json');
 process.env.MCP_ACCOUNTS_FILE = path.join(process.env.NEON_BRIDGE_HOME, 'accounts.json');
+process.env.MCP_AUDIT_FILE = path.join(process.env.NEON_BRIDGE_HOME, 'audit.log');
 fs.writeFileSync(process.env.MCP_OAUTH_STATE_FILE, JSON.stringify({
   clients: {
     'client-a': { client_name: 'Google', client_id_issued_at: 1765000000 },
@@ -354,6 +355,36 @@ test('D.13b /api/logs voi limit hong khong tra toan bo log', async () => {
   } finally {
     server.close();
     fs.unlinkSync(logFile);
+  }
+});
+
+test('D.13c /api/audit doc JSONL, loc event va kep limit', async () => {
+  const auditFile = process.env.MCP_AUDIT_FILE;
+  const lines = Array.from({ length: 150 }, (_, i) => JSON.stringify({
+    ts: '2026-12-12T00:00:00Z',
+    event: i % 2 ? 'token_issued' : 'register',
+    client_id: `c${i}`
+  }));
+  fs.writeFileSync(auditFile, lines.join('\n') + '\n', 'utf8');
+
+  const { server, port } = await startServer();
+  try {
+    const bad = await request({ port, pathName: `/api/audit?token=${TOKEN}&limit=abc` });
+    assert.strictEqual(bad.status, 200);
+    const payload = JSON.parse(bad.body);
+    assert.strictEqual(payload.records.length, 100);
+    assert.strictEqual(payload.records[0].client_id, 'c50');
+
+    const filtered = await request({
+      port,
+      pathName: `/api/audit?token=${TOKEN}&event=token_issued&limit=500`
+    });
+    const events = JSON.parse(filtered.body).records;
+    assert.ok(events.length > 0);
+    assert.ok(events.every((r) => r.event === 'token_issued'));
+  } finally {
+    server.close();
+    fs.unlinkSync(auditFile);
   }
 });
 
