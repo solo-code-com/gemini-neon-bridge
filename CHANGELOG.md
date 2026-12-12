@@ -4,6 +4,36 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Bỏ root `projects` hardcode:** chỉ còn `workspace` built-in; mọi dự án khai
+  báo qua `roots.json`. Tool không truyền `root` báo lỗi kèm danh sách alias.
+  Server cảnh báo khi hai root lồng nhau.
+- **Tìm kiếm sạch hơn:** luôn bỏ qua `.solocode` và cache (`.pytest_cache`,
+  `.mypy_cache`, `.tox`, `coverage`, `htmlcov`, `.idea`, `.vs`...). Thư mục
+  boundary trong `.harness.lock` chỉ bị bỏ qua khi `mode != "root"`.
+- **`find_files`** trả đường dẫn POSIX và resolve một lần mỗi file.
+- **`search_code`** đặt deadline trước khi walk và đọc file theo dòng, nên dự án
+  lớn không còn vượt ngân sách thời gian.
+
+### Removed
+
+- **`/api/inbox/export-handoff`** và nút “Gửi sang Handoff dự án”. Dashboard
+  không còn ghi file vào dự án; Handoff thuộc orchestrator.
+- `handoffInboxDir` khỏi kết quả `detectHarness()`.
+
+### Security
+
+- Từ chối UNC/device/ổ đĩa/đường dẫn tuyệt đối **trước** `Path.resolve()`;
+  chặn tên thiết bị Windows (`CON`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`).
+- Mở rộng blocklist theo path component: `.git`, `.ssh`, `.aws`, `.azure`,
+  `.kube`, `.docker`, `.gnupg`, `gcloud`, `kubeconfig`, `.envrc`, `.oauth_enroll`,
+  `*.tfvars`, `*.jks`, `*.keystore`, `*.ovpn`.
+- `read_file` và `read_file_lines` chặn nội dung private key.
+- Tiêu đề inbox được sanitize trước khi render dashboard.
+
 ## [2.2.0] - 2026-12-11
 
 ### Added

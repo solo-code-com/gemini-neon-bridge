@@ -94,12 +94,6 @@ function detectHarness(projectDir) {
     hasAgentsMd = fs.statSync(path.join(abs, 'AGENTS.md')).isFile();
   } catch (_) { hasAgentsMd = false; }
 
-  const handoffCandidate = path.join(abs, '.gemini', 'antigravity', 'handoff', 'inbox');
-  let handoffInboxDir = null;
-  try {
-    if (fs.statSync(handoffCandidate).isDirectory()) handoffInboxDir = handoffCandidate;
-  } catch (_) { handoffInboxDir = null; }
-
   return {
     detected: true,
     lockPath,
@@ -109,8 +103,7 @@ function detectHarness(projectDir) {
     dirs: asArray(boundaries.dirs),
     sharedDirs: asArray(boundaries.shared_dirs),
     sharedFilesCount: asArray(shared.paths).length,
-    hasAgentsMd,
-    handoffInboxDir
+    hasAgentsMd
   };
 }
 

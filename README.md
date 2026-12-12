@@ -278,9 +278,9 @@ Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy �
 - `find_files` và `list_dir` kiểm tra lại blocklist sau khi resolve symlink.
 - Dashboard chỉ nghe `127.0.0.1`; `?token=` được đổi thành `302 /` + cookie
   `HttpOnly; SameSite=Strict`; HTML có CSP + `X-Frame-Options: DENY`; POST cần
-  token hoặc Origin loopback; export handoff kiểm `realpath` nằm trong `cwd`.
-- Prompt packer escape XML cho task, git output, ledger; nội dung handoff được
-  bọc cảnh báo untrusted.
+  token hoặc Origin loopback.
+- Prompt packer escape XML cho task, git output, ledger. Dashboard không ghi vào
+  dự án: MCP là nơi duy nhất ghi `runtime_data/inbox` qua `submit_task_spec`.
 - `Start-MCP.bat` khoá ACL NTFS cho state/token/secret và truyền tunnel token
   qua biến môi trường thay vì argv.
 

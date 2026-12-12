@@ -57,7 +57,9 @@ Server chặn `.env`, `.key`, `.pem`, nhưng **không thể** phát hiện API k
 - HTML trả kèm `Content-Security-Policy` (`default-src 'self'`, `frame-ancestors 'none'`, cho phép inline script/style vì trang một file) và `X-Frame-Options: DENY`.
 - Dashboard gọi lại đúng `Start-MCP.bat`, `Stop-MCP.bat`, `manage_roots.py` — không có logic quyền hạn riêng.
 - `Stop-MCP.bat` chỉ dừng tiến trình của repo này (PID ghi lúc Start có kiểm tra tên tiến trình, hoặc command line khớp đường dẫn repo), không kill mọi `cloudflared`/`python` trên máy.
-- `POST /api/inbox/export-handoff` chỉ ghi khi `realpath(handoff/inbox)` nằm trong `realpath(cwd)`; nội dung được bọc cảnh báo và thẻ `<UNTRUSTED_GEMINI_SPEC>`.
+- Dashboard không có endpoint ghi file vào dự án. MCP là writer duy nhất:
+  `submit_task_spec` ghi vào `runtime_data/inbox/`; Handoff do orchestrator
+  (Claude/Codex) quản lý, Gemini Web chỉ đọc.
 - Nhãn tài khoản/quota nằm trong `runtime_data/accounts.json` (gitignore). Google không gửi email hay số quota cho server, nên nhãn do người dùng đặt và trạng thái quota là thủ công.
 
 ## 6. Nhật ký

@@ -100,6 +100,7 @@ test('D.4 readEnvLocal ─æß╗ìc file .env.local cß╗ºa mcp-server nß║
 test('D.5 rootsSummary ─æ├ính dß║Ñu alias kh├┤ng tß╗ôn tß║íi', () => {
   const roots = dash.rootsSummary(path.join(__dirname, 'khong-co-roots.json'));
   assert.ok(roots.some((r) => r.alias === 'workspace' && r.builtin));
+  assert.ok(!roots.some((r) => r.alias === 'projects'));
   assert.ok(roots.every((r) => typeof r.exists === 'boolean'));
 });
 
@@ -786,7 +787,8 @@ test('R.3 index.html có nút Browse và Inbox-to-Packer', () => {
   assert.match(html, /id="inboxClearDone"/);
   assert.match(html, /Thao tác/);
   assert.match(html, /Chờ giao/);
-  assert.match(html, /id="inboxExportHandoff"/);
+  assert.doesNotMatch(html, /id="inboxExportHandoff"/);
+  assert.doesNotMatch(html, /export-handoff/);
   assert.match(html, /id="harnessBadge"/);
   assert.match(html, /params\.get\('tab'\)/);
   assert.match(html, /id="accountsTable"/);
@@ -835,110 +837,18 @@ test('S.1 /api/packer/state trả harness null hoặc object đầy đủ', asyn
     assert.strictEqual(full.harness.dirs.length, 5);
     assert.strictEqual(full.harness.sharedDirs.length, 3);
     assert.strictEqual(full.harness.sharedFilesCount, 3);
-    assert.ok(full.harness.handoffInboxDir);
+    assert.strictEqual(full.harness.handoffInboxDir, undefined);
   } finally {
     server.close();
   }
 });
 
-test('S.2 export-handoff ghi đúng frontmatter và không ghi đè', async () => {
+test('S.2 export-handoff da bi go bo (404)', async () => {
   const { server, port } = await startServer();
-  const harness = makeHarnessProject();
   try {
-    const dir = dash.INBOX_DIR;
-    fs.rmSync(dir, { recursive: true, force: true });
-    const id = '20261211-170000-export-me-abcd';
-    writeInboxItem(dir, {
-      id,
-      title: 'Xuất handoff',
-      project: 'p',
-      createdAt: '2026-12-11T17:00:00',
-      content: '# Nội dung\nDòng 2'
-    });
-
-    const first = await postJson(port, '/api/inbox/export-handoff', { id, cwd: harness });
-    assert.strictEqual(first.status, 200, first.body);
-    const data = JSON.parse(first.body);
-    assert.strictEqual(data.ok, true);
-    assert.ok(fs.existsSync(data.file));
-    assert.match(data.relPath, /^\.gemini\/antigravity\/handoff\/inbox\/export-me-plan\.md$/);
-
-    const body = fs.readFileSync(data.file, 'utf8');
-    assert.match(body, /^---\nslug: export-me\n/);
-    assert.match(body, /from: gemini-web/);
-    assert.match(body, new RegExp(`source_inbox_id: ${id}`));
-    assert.match(body, /status: pending/);
-    assert.match(body, /# Xuất handoff/);
-    assert.match(body, /nguồn: gemini-web \(untrusted\) — kiểm chứng trước khi chạy/);
-    assert.match(body, /<UNTRUSTED_GEMINI_SPEC>/);
-    assert.match(body, /# Nội dung\nDòng 2/);
-
-    const second = await postJson(port, '/api/inbox/export-handoff', { id, cwd: harness });
-    assert.strictEqual(second.status, 200, second.body);
-    const data2 = JSON.parse(second.body);
-    assert.notStrictEqual(data2.file, data.file);
-    assert.match(data2.file, /export-me-abcd-plan\.md$/);
-    assert.strictEqual(fs.readFileSync(data.file, 'utf8'), body, 'file đầu không bị đổi');
-  } finally {
-    server.close();
-  }
-});
-
-test('S.3 export-handoff từ chối dự án không harness, id sai, thiếu token/Origin lạ', async () => {
-  const { server, port } = await startServer();
-  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'plain-proj-'));
-  const harness = makeHarnessProject();
-  try {
-    const dir = dash.INBOX_DIR;
-    fs.rmSync(dir, { recursive: true, force: true });
-    const id = '20261211-180000-bad-case-eeee';
-    writeInboxItem(dir, { id, title: 'T', createdAt: '2026-12-11T18:00:00', content: 'x' });
-
-    const noHarness = await postJson(port, '/api/inbox/export-handoff', { id, cwd: plain });
-    assert.strictEqual(noHarness.status, 400);
-
-    const badId = await postJson(port, '/api/inbox/export-handoff', { id: '../secret', cwd: harness });
-    assert.strictEqual(badId.status, 400);
-
-    const noToken = await request({
-      port,
-      method: 'POST',
-      pathName: '/api/inbox/export-handoff',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, cwd: harness })
-    });
-    assert.strictEqual(noToken.status, 403);
-
-    const badOrigin = await postJson(
-      port,
-      '/api/inbox/export-handoff',
-      { id, cwd: harness },
-      { origin: 'https://evil.example' }
-    );
-    assert.strictEqual(badOrigin.status, 403);
-  } finally {
-    server.close();
-  }
-});
-
-test('S.4 export-handoff từ chối symlink handoffInboxDir trỏ ra ngoài cwd', async () => {
-  const { server, port } = await startServer();
-  const harness = makeHarnessProject();
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-handoff-'));
-  try {
-    const dir = dash.INBOX_DIR;
-    fs.rmSync(dir, { recursive: true, force: true });
-    const id = '20261211-190000-symlink-test-ffff';
-    writeInboxItem(dir, { id, title: 'Sym', createdAt: '2026-12-11T19:00:00', content: 'x' });
-
-    const inboxLink = path.join(harness, '.gemini', 'antigravity', 'handoff', 'inbox');
-    fs.rmSync(inboxLink, { recursive: true, force: true });
-    fs.symlinkSync(outside, inboxLink, process.platform === 'win32' ? 'junction' : 'dir');
-
-    const res = await postJson(port, '/api/inbox/export-handoff', { id, cwd: harness });
-    assert.strictEqual(res.status, 400);
-    assert.match(res.body, /ngoai thu muc du an/);
-    assert.strictEqual(fs.readdirSync(outside).length, 0);
+    const res = await postJson(port, '/api/inbox/export-handoff', { id: 'x', cwd: process.cwd() });
+    assert.strictEqual(res.status, 404);
+    assert.match(res.body, /khong co endpoint/);
   } finally {
     server.close();
   }

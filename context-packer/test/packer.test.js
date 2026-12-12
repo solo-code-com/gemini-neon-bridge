@@ -536,7 +536,8 @@ test('H.2 parse .harness.lock: version, mode, tier, dirs, shared', () => {
   assert.deepStrictEqual(info.sharedDirs, ['tools', '.github']);
   assert.strictEqual(info.sharedFilesCount, 2);
   assert.strictEqual(info.hasAgentsMd, true);
-  assert.ok(info.handoffInboxDir && fs.statSync(info.handoffInboxDir).isDirectory());
+  // export-handoff da bi go bo: khong con duong dan ghi vao du an.
+  assert.strictEqual(info.handoffInboxDir, undefined);
 });
 
 test('H.3 tier thiếu hoặc sai mặc định là client', () => {

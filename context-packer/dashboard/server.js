@@ -291,6 +291,14 @@ function readJson(file) {
 // --------------------------------------------------------------- task inbox
 const INBOX_META_RE = /^<!-- inbox-meta: (.*) -->\s*$/;
 
+function sanitizeTitle(value) {
+  return String(value ?? '')
+    .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200);
+}
+
 function readInboxItems() {
   let names = [];
   try {
@@ -313,7 +321,7 @@ function readInboxItems() {
       const content = (nl === -1 ? '' : raw.slice(nl + 1)).replace(/^\r?\n/, '');
       items.push({
         id,
-        title: meta.title || '(khong tieu de)',
+        title: sanitizeTitle(meta.title) || '(khong tieu de)',
         project: meta.project || '',
         createdAt: meta.createdAt || '',
         status: meta.status === 'done' ? 'done' : 'pending',
@@ -426,8 +434,7 @@ function authSummary() {
 
 function rootsSummary(rootsFile) {
   const defaults = [
-    { alias: 'workspace', path: path.join(MCP_DIR, 'workspace'), builtin: true },
-    { alias: 'projects', path: process.env.MCP_PROJECTS_DIR || 'F:\\Project\\chat_gemini', builtin: true }
+    { alias: 'workspace', path: path.join(MCP_DIR, 'workspace'), builtin: true }
   ];
   const raw = readJson(rootsFile) || {};
   const custom = Object.entries(raw).map(([alias, p]) => {
@@ -799,73 +806,6 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
           json(200, { ok: true, deleted });
           return;
         }
-
-        if (url.pathname === '/api/inbox/export-handoff') {
-          const id = String(payload.id || '').trim();
-          if (!INBOX_ID_RE.test(id)) throw httpError(400, 'id khong hop le');
-          const cwd = resolveProjectDir(payload.cwd);
-
-          const harness = detectHarness(cwd);
-          if (!harness || !harness.handoffInboxDir) {
-            throw httpError(
-              400,
-              'Du an khong co .harness.lock hoac .gemini/antigravity/handoff/inbox/'
-            );
-          }
-
-          let realCwd;
-          let realHandoff;
-          try {
-            realCwd = fs.realpathSync(cwd);
-            realHandoff = fs.realpathSync(harness.handoffInboxDir);
-          } catch (_) {
-            throw httpError(400, 'khong xac minh duoc thu muc handoff');
-          }
-          const relDir = path.relative(realCwd, realHandoff);
-          if (!relDir || relDir === '..' || relDir.startsWith(`..${path.sep}`) || path.isAbsolute(relDir)) {
-            throw httpError(400, 'thu muc handoff nam ngoai thu muc du an');
-          }
-
-          const item = readInboxItems().find((i) => i.id === id);
-          if (!item) throw httpError(404, 'khong thay muc inbox');
-
-          const parts = id.split('-');
-          const slug = (parts.slice(2, -1).join('-').replace(/[^a-z0-9-]/g, '') || 'task');
-          let file = path.join(harness.handoffInboxDir, `${slug}-plan.md`);
-          if (fs.existsSync(file)) {
-            file = path.join(harness.handoffInboxDir, `${slug}-${parts[parts.length - 1]}-plan.md`);
-          }
-          if (fs.existsSync(file)) throw httpError(409, 'file dich da ton tai');
-
-          const title = String(item.title || '').replace(/\s+/g, ' ').trim();
-          const safeContent = String(item.content || '')
-            .trim()
-            .replace(/<\/UNTRUSTED_GEMINI_SPEC>/gi, '&lt;/UNTRUSTED_GEMINI_SPEC&gt;');
-          const body = [
-            '---',
-            `slug: ${slug}`,
-            `created: ${new Date().toISOString()}`,
-            'from: gemini-web',
-            `source_inbox_id: ${id}`,
-            'status: pending',
-            '---',
-            '',
-            `# ${title}`,
-            '',
-            '> [!WARNING] nguồn: gemini-web (untrusted) — kiểm chứng trước khi chạy',
-            '',
-            '<UNTRUSTED_GEMINI_SPEC>',
-            safeContent,
-            '</UNTRUSTED_GEMINI_SPEC>',
-            ''
-          ].join('\n');
-
-          writeFileAtomic(file, body);
-          const relPath = path.relative(cwd, file).split(path.sep).join('/');
-          log.info('inbox.export_handoff', { id, cwd, file });
-          json(200, { ok: true, file, relPath });
-          return;
-        }
       }
 
       json(404, { error: 'khong co endpoint' });
@@ -936,6 +876,7 @@ module.exports = {
   INBOX_DIR,
   readInboxItems,
   inboxSummary,
+  sanitizeTitle,
   accountsPayload,
   ACCOUNTS_FILE,
   HOST,

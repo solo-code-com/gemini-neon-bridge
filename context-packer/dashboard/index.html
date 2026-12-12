@@ -356,7 +356,6 @@
         <div class="row" style="margin-bottom:10px">
           <button class="primary" id="inboxCopy">Copy đề bài</button>
           <button id="inboxToPacker">Đem sang tạo yêu cầu mới</button>
-          <button id="inboxExportHandoff" class="hidden">Gửi sang Handoff dự án</button>
           <button id="inboxToggle">Đánh dấu đã xong</button>
           <button class="danger" id="inboxDelete">Xoá</button>
           <span class="muted mono" id="inboxMeta"></span>
@@ -912,13 +911,6 @@
     $('inboxToPacker').disabled = !inboxSelected;
     $('inboxDelete').disabled = !inboxSelected;
     $('inboxHint').classList.toggle('hidden', Boolean(inboxSelected));
-
-    const canExport = Boolean(
-      packerState && packerState.harness && packerState.harness.handoffInboxDir
-    );
-    const exportBtn = $('inboxExportHandoff');
-    exportBtn.classList.toggle('hidden', !canExport);
-    exportBtn.disabled = !(canExport && inboxSelected);
   }
 
   async function fetchInbox() {
@@ -989,21 +981,6 @@
       toast(`Đã xoá ${res.deleted} mục đã xong`);
       await fetchInbox();
       loadStatus();
-    } catch (err) {
-      toast('Lỗi: ' + err.message);
-    }
-  }
-
-  async function inboxExportHandoff() {
-    if (!inboxSelected) return;
-    const cwd = (packerState && packerState.cwd) || currentCwd();
-    if (!cwd) return toast('Chọn dự án ở tab 2 trước');
-    try {
-      const res = await api('/api/inbox/export-handoff', {
-        method: 'POST',
-        body: JSON.stringify({ id: inboxSelected.id, cwd })
-      });
-      toast(`Đã ghi ${res.relPath || res.file} — mở IDE/solocode-orchestrator để chạy tiếp`);
     } catch (err) {
       toast('Lỗi: ' + err.message);
     }
@@ -1117,7 +1094,6 @@
   $('inboxDelete').addEventListener('click', inboxDelete);
   $('inboxCopy').addEventListener('click', inboxCopy);
   $('inboxToPacker').addEventListener('click', inboxToPacker);
-  $('inboxExportHandoff').addEventListener('click', inboxExportHandoff);
   updateInboxButtons();
 
   loadAccounts();
