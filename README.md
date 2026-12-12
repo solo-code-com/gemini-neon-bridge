@@ -316,6 +316,7 @@ Biến môi trường chính:
 | `MCP_ROOTS_FILE` | `mcp-server/roots.json` | Danh sách thư mục thêm |
 | `MCP_OAUTH_MAX_CLIENTS` | `10` | Số client DCR tối đa; vượt → 403 + audit |
 | `MCP_OAUTH_REFRESH_TTL_DAYS` | `30` | TTL refresh token; hết hạn phải liên kết lại |
+| `MCP_SEARCH_REGEX` | `0` | Cho phép `search_code(regex=True)`; mặc định tắt để chống ReDoS |
 | `MCP_MENTION` | `@Solo-Code-ReadLocal` | Mention trong prompt packer/ledger |
 | `NEON_BRIDGE_HOME` | `<repo>/runtime_data` | Nơi lưu turns/ledger/log |
 | `NEON_LOG_LEVEL` | `info` | `debug|info|warn|error|silent` |
@@ -327,7 +328,7 @@ Kiểm chứng:
 cd context-packer; npm run check; npm test
 ```
 
-Kỳ vọng: 149 passed + 2 skipped (test symlink cần quyền tạo symlink), 79 test
+Kỳ vọng: 161 passed + 2 skipped (test symlink cần quyền tạo symlink), 82 test
 Node pass.
 
 ---

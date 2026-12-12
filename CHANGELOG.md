@@ -20,6 +20,12 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
 - **Báo khi kết quả bị cắt:** `find_files` (trần 300 / ~3 giây) và `search_code`
   (trần `max_hits` / ~3 giây) thêm mục `<truncated>` ở cuối danh sách thay vì im
   lặng bỏ bớt; `search_code` đánh dấu `"truncated": true`.
+- **`search_code(regex=True)` mặc định tắt:** deadline chỉ kiểm giữa các dòng nên
+  một mẫu backtracking (`(a+)+$`) có thể treo threadpool. Bật lại bằng
+  `MCP_SEARCH_REGEX=1` khi thật sự cần.
+- **`list_symbols` sạch nhiễu hơn:** regex JS/TS chỉ bắt khai báo ở cột 0 và chỉ
+  áp cho `.js/.jsx/.ts/.tsx/.mjs/.cjs`; `.html/.css/.yaml/.json` trả mục lục
+  rỗng thay vì "symbol" giả. `include_private_fn=False` giữ `__dunder__`.
 
 ### Removed
 
@@ -33,7 +39,11 @@ Mọi thay đổi đáng chú ý được ghi tại đây theo chuẩn
   chặn tên thiết bị Windows (`CON`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`).
 - Mở rộng blocklist theo path component: `.git`, `.ssh`, `.aws`, `.azure`,
   `.kube`, `.docker`, `.gnupg`, `gcloud`, `kubeconfig`, `.envrc`, `.oauth_enroll`,
-  `*.tfvars`, `*.jks`, `*.keystore`, `*.ovpn`.
+  `*.tfvars`, `*.jks`, `*.keystore`, `*.ovpn`; thêm `*.env` (vd `prod.env`) và
+  thư mục `.direnv/`.
+- Chống chiếm slot DCR: cửa sổ `/register` chỉ đóng sau khi một client **được cấp
+  token** (liên kết thật), và khi đầy `MCP_OAUTH_MAX_CLIENTS` server đuổi client
+  cũ nhất chưa từng được cấp token. Client đã liên kết không bị đuổi.
 - `read_file` và `read_file_lines` chặn nội dung private key.
 - Tiêu đề inbox được sanitize trước khi render dashboard.
 - Giới hạn `/register` (30 request/phút) và xoay `audit.log` khi vượt 1 MB.
