@@ -37,7 +37,7 @@ def cmd_list(_args) -> int:
         print(f"  - {alias}: {path} [{'OK' if ok else 'KHONG TON TAI / KHONG PHAI THU MUC'}]")
     for message in errors:
         print(f"  [!] {message}")
-    print("\nRoot mac dinh (khai bao trong readonly_mcp.py): workspace, projects")
+    print("\nRoot mac dinh (khai bao trong readonly_mcp.py): workspace")
     return 0
 
 

@@ -167,12 +167,38 @@ def test_json_hong_giu_cau_hinh_tot_gan_nhat(tmp_path, monkeypatch):
 def test_root_mac_dinh_khong_bi_file_ghi_de(tmp_path, monkeypatch):
     roots_file = tmp_path / "roots.json"
     _use_roots_file(monkeypatch, roots_file)
-    original = m.ALLOWED_DIRS["projects"]
-    roots_file.write_text(json.dumps({"projects": str(tmp_path)}), encoding="utf-8")
+    original = m.ALLOWED_DIRS["workspace"]
+    roots_file.write_text(json.dumps({"workspace": str(tmp_path)}), encoding="utf-8")
 
     m._reload_user_roots()
-    assert m.ALLOWED_DIRS["projects"] == original
-    assert m.ALLOWED_DIRS["projects"] != tmp_path.resolve()
+    assert m.ALLOWED_DIRS["workspace"] == original
+    assert m.ALLOWED_DIRS["workspace"] != tmp_path.resolve()
+
+
+def test_projects_khong_con_la_root_builtin(tmp_path, monkeypatch):
+    roots_file = tmp_path / "roots.json"
+    _use_roots_file(monkeypatch, roots_file)
+    assert "projects" not in m.ALLOWED_DIRS
+
+    shared = tmp_path / "du-an"
+    shared.mkdir()
+    rc.save({"projects": shared}, roots_file)
+    assert m._get_root("projects") == shared.resolve()
+
+
+def test_thieu_root_bao_loi_kem_danh_sach_alias():
+    with pytest.raises(ValueError, match="Thieu tham so 'root'.*workspace"):
+        m._get_root("")
+
+
+def test_canh_bao_root_long_nhau(tmp_path, monkeypatch, capsys):
+    parent = tmp_path / "parent"
+    child = parent / "child"
+    child.mkdir(parents=True)
+    monkeypatch.setattr(m, "ALLOWED_DIRS", {"a": parent, "b": child, "workspace": tmp_path / "ws"})
+    m._warn_nested_roots()
+    out = capsys.readouterr().out
+    assert "root long nhau" in out
 
 
 # ------------------------------------------------------------------ CLI
@@ -194,7 +220,7 @@ def test_cli_tu_choi_alias_mac_dinh(tmp_path, monkeypatch):
     shared = tmp_path / "docs"
     shared.mkdir()
 
-    assert manage_roots.main(["add", "projects", str(shared)]) == 1
+    assert manage_roots.main(["add", "workspace", str(shared)]) == 1
     assert not (tmp_path / "roots.json").exists()
 
 

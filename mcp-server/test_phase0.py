@@ -415,9 +415,138 @@ def test_search_code_dung_khi_qua_deadline(tmp_path, monkeypatch):
 
     def fake_monotonic():
         calls["n"] += 1
-        return 0.0 if calls["n"] <= 2 else 10.0
+        # deadline() + check trong vong walk + check truoc file dau tien = 3 lan.
+        return 0.0 if calls["n"] <= 3 else 10.0
 
     monkeypatch.setattr(m.time, "monotonic", fake_monotonic)
     hits = _raw(m.search_code)(root="workspace", query="needle")
     assert len(hits) == 1
     assert hits[0]["file"] == "a.py"
+
+
+# ------------------------------- A0: search scope, .harness.lock, POSIX path
+def test_find_files_luon_bo_qua_solocode_va_cache(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    for rel in (".solocode/huge.py", ".pytest_cache/x.py", ".ruff_cache/y.py", "src/real.py"):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("x", encoding="utf-8")
+
+    found = _raw(m.find_files)(root="workspace", pattern="*.py", max_depth=4)
+    assert found == ["src/real.py"]
+
+
+def test_harness_boundaries_chi_ignore_khi_mode_khac_root(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / ".harness.lock").write_text(
+        '[harness]\nmode = "client"\n[boundaries]\ndirs = [".kilo", ".gemini"]\n',
+        encoding="utf-8",
+    )
+    for rel in (".kilo/hook.py", ".gemini/plan.py", "src/app.py"):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("needle\n", encoding="utf-8")
+
+    assert _raw(m.find_files)(root="workspace", pattern="*.py") == ["src/app.py"]
+    assert {h["file"] for h in _raw(m.search_code)(root="workspace", query="needle")} == {"src/app.py"}
+
+    (tmp_path / ".harness.lock").write_text(
+        '[harness]\nmode = "root"\n[boundaries]\ndirs = [".kilo", ".gemini"]\n',
+        encoding="utf-8",
+    )
+    found = _raw(m.find_files)(root="workspace", pattern="*.py")
+    assert ".kilo/hook.py" in found and ".gemini/plan.py" in found
+
+
+def test_harness_lock_hong_khong_lam_sap_search(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / ".harness.lock").write_text("[[[ khong phai toml", encoding="utf-8")
+    (tmp_path / "app.py").write_text("needle\n", encoding="utf-8")
+
+    assert _raw(m.find_files)(root="workspace", pattern="*.py") == ["app.py"]
+    assert len(_raw(m.search_code)(root="workspace", query="needle")) == 1
+
+
+def test_find_files_tra_ve_posix_tren_windows(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    target = tmp_path / "pkg" / "mod.py"
+    target.parent.mkdir()
+    target.write_text("x", encoding="utf-8")
+
+    found = _raw(m.find_files)(root="workspace", pattern="*.py")
+    assert found == ["pkg/mod.py"]
+    assert "\\" not in found[0]
+
+
+# ------------------------- A3: UNC/device guard, blocklist, private key
+@pytest.mark.parametrize(
+    "bad",
+    [
+        r"\\server\share\file.txt",
+        r"\\?\C:\Windows\win.ini",
+        r"\\.\PhysicalDrive0",
+        "//server/share/file.txt",
+        r"C:\Windows\win.ini",
+        r"C:relative\file.txt",
+        "CON",
+        "aux.txt",
+        "sub/NUL.log",
+    ],
+)
+def test_safe_path_chan_unc_device_drive_truoc_khi_resolve(bad, monkeypatch):
+    monkeypatch.setattr(
+        Path,
+        "resolve",
+        lambda self, *a, **kw: (_ for _ in ()).throw(AssertionError("khong duoc resolve")),
+    )
+    with pytest.raises(ValueError, match="bi tu choi"):
+        m._safe_path("workspace", bad)
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        ".git/config",
+        ".ssh/id_rsa",
+        ".aws/credentials",
+        ".kube/config",
+        ".docker/config.json",
+        "gcloud/credentials.db",
+        "kubeconfig",
+        ".envrc",
+        ".yarnrc.yml",
+        ".oauth_enroll",
+        "secrets.tfvars",
+        "key.jks",
+        "key.keystore",
+        "vpn.ovpn",
+    ],
+)
+def test_blocklist_mo_rong_theo_path_component(rel):
+    assert m._is_blocked_file(Path(rel)) is True
+
+
+def test_read_file_chan_private_key(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    key = tmp_path / "notes.txt"
+    key.write_text(
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="private key"):
+        _raw(m.read_file)("workspace", "notes.txt")
+    with pytest.raises(ValueError, match="private key"):
+        m._read_numbered_slice("workspace", "notes.txt", 1, 10)
+
+
+def test_git_audit_tu_choi_path_filter_unc(tmp_path, monkeypatch):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    with pytest.raises(Exception, match="bi tu choi"):
+        _raw(m.git_audit)(
+            root="workspace", mode="diff", ref_spec="", path_filter=r"\\server\share"
+        )
+
+

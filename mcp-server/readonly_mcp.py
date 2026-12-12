@@ -1,12 +1,15 @@
 import fnmatch
 import hashlib
+import itertools
 import json
 import os
 import re
 import secrets
 import subprocess
+import threading
 import time
 import unicodedata
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -26,11 +29,11 @@ except OSError:
 
 # === CHỈNH SỬA DANH SÁCH THƯ MỤC ĐƯỢC PHÉP ĐỌC TẠI ĐÂY ===
 # Lưu ý bảo mật: Chỉ trỏ vào thư mục dự án cụ thể, TUYỆT ĐỐI KHÔNG trỏ vào gốc C:\ hoặc D:\
-# Thư mục thêm sau này nên khai báo trong roots.json (xem manage_roots.py),
-# file đó được nạp lại khi thay đổi nên không cần restart server.
+# Mọi dự án nên khai báo trong roots.json (xem manage_roots.py), file đó được
+# nạp lại khi thay đổi nên không cần restart server. Không hardcode đường dẫn
+# cá nhân vào file tracked: máy khác clone sẽ thấy root không tồn tại.
 ALLOWED_DIRS: dict[str, Path] = {
     "workspace": Path(__file__).parent / "workspace",
-    "projects": Path(r"F:\Project\chat_gemini"),
 }
 
 # roots.json: máy nào cũng khác nhau nên file này bị gitignore.
@@ -43,7 +46,7 @@ def _reload_user_roots() -> None:
 
     - File không tồn tại: xoá các alias từng nạp từ file (giữ root mặc định).
     - File hỏng/JSON sai: giữ nguyên cấu hình tốt gần nhất, không làm sập server.
-    - Chỉ động vào alias do file quản lý, không đụng "workspace"/"projects".
+    - Chỉ động vào alias do file quản lý, không đụng root built-in "workspace".
     """
     try:
         mtime = ROOTS_FILE.stat().st_mtime_ns
@@ -126,8 +129,27 @@ BLOCKED_NAMES = {
     ".git-credentials",
     ".pgpass",
     ".my.cnf",
+    "kubeconfig",
+    ".envrc",
+    ".yarnrc.yml",
+    ".oauth_enroll",
 }
-BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".tfstate", ".kdbx"}
+BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".tfstate", ".kdbx", ".tfvars", ".jks", ".keystore", ".ovpn"}
+
+# Path component nhay cam: chan ca thu muc, khong chi ten file. Vi du
+# `.git/config`, `.aws/credentials`, `.kube/config`, `.docker/config.json`.
+BLOCKED_DIR_COMPONENTS = {
+    ".git", ".ssh", ".aws", ".azure", ".kube", ".docker", ".gnupg", "gcloud",
+}
+
+# Ten thiet bi danh rieng cua Windows. Path.resolve() tren Windows co the kich
+# hoat truy van SMB/device truoc khi containment duoc kiem tra, nen phai chan
+# theo cu phap TRUOC khi resolve.
+WINDOWS_RESERVED_NAMES = {
+    "con", "prn", "aux", "nul",
+    *(f"com{i}" for i in range(1, 10)),
+    *(f"lpt{i}" for i in range(1, 10)),
+}
 
 # Trang thai OAuth co the doi ten/vi tri qua MCP_OAUTH_STATE_FILE. Chan dung
 # canonical path cua file dang duoc cau hinh, khong chi dua vao ten file.
@@ -145,7 +167,18 @@ BINARY_SUFFIXES = {
     ".webp", ".gif", ".ico", ".woff", ".woff2", ".db", ".db-shm", ".db-wal",
     ".zip", ".tar", ".gz", ".pdf", ".asar", ".pak", ".node",
 }
-IGNORED_DIRS = {".git", "node_modules", "target", ".venv", "venv", "__pycache__", "dist", "build", ".next"}
+# Cache/agent dirs khong bao gio chua ma nguon du an. ".solocode" luon bi bo qua:
+# tren repo harness no chiem phan lon so file va lam find/search tra ket qua rac.
+IGNORED_DIRS = {
+    ".git", "node_modules", "target", ".venv", "venv", "__pycache__", "dist",
+    "build", ".next", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".tox",
+    ".nox", "coverage", "htmlcov", ".harness-tmp", ".idea", ".vs", ".solocode",
+}
+# Cac thu muc harness (khai bao trong [boundaries].dirs cua .harness.lock) chi
+# bi bo qua khi repo KHONG o mode "root". O mode "root", .kilo/.opencode/... la
+# mot phan cua workspace va van can duoc tim (hook/plugin).
+_HARNESS_IGNORED_CACHE: dict[str, tuple[int | None, tuple[str, ...]]] = {}
+_HARNESS_CACHE_LOCK = threading.Lock()
 MAX_BYTES = 350_000  # Tối đa 350 KB / lần đọc đơn
 MAX_BATCH_BYTES = 500_000  # Tối đa 500 KB cho 1 lần đọc gộp nhiều vùng
 MAX_BATCH_TARGETS = 10
@@ -285,21 +318,84 @@ def _find_recent_duplicate(clean_title: str, clean_content: str, clean_project: 
     return None
 
 
-def _is_blocked_file(path: Path) -> bool:
+def _harness_ignored_prefixes(base: Path) -> tuple[str, ...]:
+    """Doc [boundaries].dirs tu .harness.lock (fail-safe, khong dependency).
+
+    Tra ve cac prefix POSIX tuong doi so voi `base`. Chi ap dung khi mode !=
+    "root": o mode root, cac thu muc nhu .kilo/.opencode la mot phan workspace.
+    """
+    lock = base / ".harness.lock"
+    try:
+        mtime = lock.stat().st_mtime_ns
+    except OSError:
+        return ()
+
+    key = str(lock)
+    with _HARNESS_CACHE_LOCK:
+        cached = _HARNESS_IGNORED_CACHE.get(key)
+        if cached and cached[0] == mtime:
+            return cached[1]
+
+    prefixes: set[str] = set()
+    try:
+        import tomllib  # Python 3.11+
+
+        data = tomllib.loads(lock.read_text(encoding="utf-8"))
+        mode = str((data.get("harness") or {}).get("mode") or "").strip().lower()
+        if mode != "root":
+            for item in (data.get("boundaries") or {}).get("dirs") or []:
+                if not isinstance(item, str):
+                    continue
+                rel = item.strip().replace("\\", "/").strip("/")
+                if rel and rel not in {".", ".."} and ".." not in rel.split("/"):
+                    prefixes.add(rel)
+    except Exception:
+        # File hong/thieu tomllib: fail-safe, khong lam sap search.
+        prefixes = set()
+
+    result = tuple(sorted(prefixes))
+    with _HARNESS_CACHE_LOCK:
+        _HARNESS_IGNORED_CACHE[key] = (mtime, result)
+    return result
+
+
+def _rel_posix(path: Path, base: Path) -> str:
+    try:
+        rel = path.relative_to(base)
+    except ValueError:
+        return ""
+    return "" if not rel.parts else rel.as_posix()
+
+
+def _is_ignored_dir(rel_posix: str, name: str, harness_prefixes: tuple[str, ...]) -> bool:
+    if name in IGNORED_DIRS:
+        return True
+    if not harness_prefixes:
+        return False
+    for prefix in harness_prefixes:
+        if rel_posix == prefix or rel_posix.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def _is_blocked_file(path: Path, resolved: Optional[Path] = None) -> bool:
     # So sanh khong phan biet hoa/thuong: tren Windows ".ENV" mo dung file ".env",
     # nen blocklist theo ten phai casefold ca hai phia.
     name = path.name.casefold()
     if name == ".env" or name.startswith(".env."):
         return True
-    if name.startswith(".oauth_state"):
+    if name.startswith(".oauth_state") or name.startswith(".oauth_enroll"):
         return True
     if name in BLOCKED_NAMES or path.suffix.casefold() in BLOCKED_SUFFIXES:
         return True
+    if any(part.casefold() in BLOCKED_DIR_COMPONENTS for part in path.parts):
+        return True
     # MCP_OAUTH_STATE_FILE co the doi ten sang bat ky (vd "session.dat").
-    try:
-        resolved = path.resolve()
-    except OSError:
-        resolved = path.absolute()
+    if resolved is None:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            resolved = path.absolute()
     if resolved in OAUTH_STATE_PATHS:
         return True
     # Toan bo runtime_data (token dashboard, turns, ledger, log, inbox) la noi bo.
@@ -326,18 +422,23 @@ def _read_text_capped(path: Path) -> str:
     size = path.stat().st_size
     with path.open("rb") as fh:
         data = fh.read(MAX_BYTES + 1)
+    text = data[:MAX_BYTES].decode("utf-8-sig", errors="replace")
+    if _looks_like_private_key(text):
+        raise ValueError("Tep chua private key: bi chan.")
     if size > MAX_BYTES or len(data) > MAX_BYTES:
         return (
-            data[:MAX_BYTES].decode("utf-8-sig", errors="replace")
+            text
             + f"\n\n[...Da cat bot vi vuot qua {MAX_BYTES // 1000} KB. Hay dung read_file_lines(root, rel_path, start_line, end_line) de doc tiep tung doan!]"
         )
-    return data.decode("utf-8-sig", errors="replace")
+    return text
 
 
 def _get_root(root: str) -> Path:
     _reload_user_roots()
+    valid = ", ".join(sorted(ALLOWED_DIRS))
     if root not in ALLOWED_DIRS:
-        valid = ", ".join(ALLOWED_DIRS.keys())
+        if not str(root or "").strip():
+            raise ValueError(f"Thieu tham so 'root'. Cac alias hien co: {valid}")
         raise ValueError(f"Thu muc goc '{root}' khong hop le. Cac muc cho phep: {valid}")
     base = ALLOWED_DIRS[root].resolve()
     if not base.exists():
@@ -345,12 +446,40 @@ def _get_root(root: str) -> Path:
     return base
 
 
+def _unsafe_rel_path_reason(rel_path: str) -> Optional[str]:
+    """Tra ve ly do neu rel_path la UNC/device/drive/absolute hoac ten thiet bi."""
+    text = str(rel_path if rel_path is not None else "")
+    stripped = text.strip()
+    if stripped.startswith(("\\\\", "//", "\\\\?\\", "\\\\.\\")):
+        return "duong dan UNC/device"
+    if re.match(r"^[A-Za-z]:", stripped):
+        return "duong dan o dia"
+    try:
+        if Path(stripped).is_absolute():
+            return "duong dan tuyet doi"
+    except (OSError, ValueError):
+        return "duong dan khong hop le"
+    for part in re.split(r"[\\/]+", stripped):
+        base = part.strip().rstrip(". ").split(".", 1)[0].casefold()
+        if base in WINDOWS_RESERVED_NAMES:
+            return "ten thiet bi Windows"
+    return None
+
+
+def _looks_like_private_key(text: str) -> bool:
+    sample = text[:65536]
+    return "-----BEGIN " in sample and "PRIVATE KEY-----" in sample
+
+
 def _safe_path(root: str, rel_path: str) -> Path:
+    reason = _unsafe_rel_path_reason(rel_path)
+    if reason:
+        raise ValueError(f"Truy cap bi tu choi: {reason}.")
     base = _get_root(root)
     target = (base / rel_path).resolve()
     if not target.is_relative_to(base):
         raise ValueError("Truy cap bi tu choi: duong dan nam ngoai thu muc cho phep.")
-    if _is_blocked_file(target):
+    if _is_blocked_file(target, resolved=target):
         raise ValueError("Truy cap bi tu choi: tep nhay cam bi chan.")
     return target
 
@@ -366,7 +495,7 @@ def list_roots() -> dict[str, str]:
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-def list_dir(root: str = "projects", rel_path: str = ".") -> list[str]:
+def list_dir(root: str = "", rel_path: str = ".") -> list[str]:
     """Liet ke tep va thu muc con trong mot thu muc goc (root) duoc cap quyen."""
     base = _get_root(root)
     target = _safe_path(root, rel_path)
@@ -398,32 +527,40 @@ def read_file(root: str, rel_path: str) -> str:
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-def find_files(root: str = "projects", pattern: str = "*", max_depth: int = 5) -> list[str]:
+def find_files(root: str = "", pattern: str = "*", max_depth: int = 5) -> list[str]:
     """Tim kiem tep theo mau glob (vi du: '*.py', '*.rs', '*.ts') trong thu muc goc voi gioi han do sau."""
     base = _get_root(root)
     results: list[str] = []
     base_depth = len(base.parts)
+    harness_prefixes = _harness_ignored_prefixes(base)
 
     for dirpath, dirnames, filenames in os.walk(base):
         current = Path(dirpath)
         depth = len(current.parts) - base_depth
+        rel_dir = _rel_posix(current, base)
         if depth >= max_depth:
             dirnames[:] = []
         else:
-            dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
+            dirnames[:] = [
+                d for d in dirnames
+                if not _is_ignored_dir(f"{rel_dir}/{d}" if rel_dir else d, d, harness_prefixes)
+            ]
 
         for fname in filenames:
             candidate = current / fname
             if _is_blocked_file(candidate):
                 continue
             if fnmatch.fnmatch(fname, pattern):
-                resolved = candidate.resolve()
+                try:
+                    resolved = candidate.resolve()
+                except (OSError, RuntimeError):
+                    continue
                 # Symlink ten binh thuong co the tro toi .env: kiem tra lai sau
                 # khi resolve, giong nhu search_code.
-                if _is_blocked_file(resolved):
+                if _is_blocked_file(resolved, resolved=resolved):
                     continue
                 if resolved.is_relative_to(base):
-                    results.append(str(resolved.relative_to(base)))
+                    results.append(resolved.relative_to(base).as_posix())
                     if len(results) >= MAX_FIND_RESULTS:
                         return sorted(results)
     return sorted(results)
@@ -451,7 +588,10 @@ def _read_numbered_slice(
         read_cap = min(byte_budget, MAX_BYTES) + 4096
         with target.open("rb") as fh:
             raw = fh.read(read_cap)
-        lines = raw.decode("utf-8-sig", errors="replace").splitlines()
+        decoded = raw.decode("utf-8-sig", errors="replace")
+        if _looks_like_private_key(decoded):
+            raise ValueError("Tep chua private key: bi chan.")
+        lines = decoded.splitlines()
         header = f"[File: {rel_path} | Lines 1-{min(len(lines), MAX_SLICE_LINES)} (capped) | {size_bytes} bytes]"
         numbered: list[str] = [header]
         total_bytes = len(header.encode("utf-8"))
@@ -467,6 +607,8 @@ def _read_numbered_slice(
         return "\n".join(numbered)
 
     lines = target.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    if _looks_like_private_key("\n".join(lines)):
+        raise ValueError("Tep chua private key: bi chan.")
     total = len(lines)
     if total == 0:
         return f"[File: {rel_path} | 0 lines | {size_bytes} bytes]\n(empty file)"
@@ -529,7 +671,7 @@ def _parse_batch_spec(spec: str, default_root: str) -> tuple[str, str, int, int]
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-def read_code_batch(root: str = "projects", specs: Optional[list[str]] = None) -> str:
+def read_code_batch(root: str = "", specs: Optional[list[str]] = None) -> str:
     """Doc gop nhieu vung ma nguon/tai lieu trong DUY NHAT 1 lan goi tool (toi da 10 muc, tong tran 500 KB).
     Truyen danh sach chuoi 'specs' dang 'rel_path:start-end' (hoac 'root:rel_path:start-end'), vi du:
     ['src/app.py:1-250', 'src/core/engine.py:100-400'].
@@ -570,7 +712,7 @@ def read_code_batch(root: str = "projects", specs: Optional[list[str]] = None) -
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
-def list_symbols(root: str = "projects", rel_path: str = "", include_private_fn: bool = True) -> dict:
+def list_symbols(root: str = "", rel_path: str = "", include_private_fn: bool = True) -> dict:
     """Trich muc luc cau truc (struct/fn trong Rust; heading trong Markdown; def/class trong Python; function/class trong JS/TS) kem so dong."""
     target = _safe_path(root, rel_path)
     if not target.is_file():
@@ -638,7 +780,7 @@ def list_symbols(root: str = "projects", rel_path: str = "", include_private_fn:
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def search_code(
-    root: str = "projects",
+    root: str = "",
     query: str = "",
     path_prefix: str = "",
     glob: str = "*",
@@ -659,50 +801,74 @@ def search_code(
 
     base = _get_root(root)
     search_root = _safe_path(root, path_prefix) if path_prefix.strip() else base
-    if search_root.is_file():
-        files_iter = [search_root]
-    elif search_root.is_dir():
-        files_iter = []
-        for dirpath, dirnames, filenames in os.walk(search_root):
-            dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
-            for fname in sorted(filenames):
-                candidate = Path(dirpath) / fname
-                if not _is_blocked_file(candidate) and fnmatch.fnmatch(fname, glob):
-                    files_iter.append(candidate)
-    else:
-        raise ValueError("path_prefix khong ton tai.")
-
     hits: list[dict[str, object]] = []
+    # Deadline phai tao TRUOC khi walk: neu tao sau, mot cay thu muc lon co the
+    # ngon het ngan sach thoi gian truoc khi doc file dau tien.
     deadline = time.monotonic() + MAX_SEARCH_SECONDS
-    for fpath in files_iter:
+    harness_prefixes = _harness_ignored_prefixes(base)
+
+    def scan_file(fpath: Path) -> bool:
+        """Quet mot file; tra ve False khi het deadline/du hit."""
         if time.monotonic() >= deadline:
-            return hits
+            return False
         try:
             resolved = fpath.resolve()
         except (OSError, RuntimeError):
-            continue
-        if not resolved.is_relative_to(base) or _is_blocked_file(resolved):
-            continue
+            return True
+        if not resolved.is_relative_to(base) or _is_blocked_file(resolved, resolved=resolved):
+            return True
         try:
             if resolved.stat().st_size > MAX_SEARCH_FILE_BYTES:
-                continue
+                return True
         except OSError:
-            continue
+            return True
         if _is_likely_binary(resolved):
-            continue
-        rel = str(resolved.relative_to(base)).replace("\\", "/")
+            return True
+        rel = resolved.relative_to(base).as_posix()
         try:
-            text_lines = resolved.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+            with resolved.open("r", encoding="utf-8-sig", errors="replace") as fh:
+                for idx, line in enumerate(fh, start=1):
+                    if idx % 500 == 0 and time.monotonic() >= deadline:
+                        return False
+                    line = line.rstrip("\r\n")
+                    matched = (
+                        bool(compiled.search(line))
+                        if compiled
+                        else (needle in (line if case_sensitive else line.lower()))
+                    )
+                    if matched:
+                        hits.append({"file": rel, "line": idx, "text": line.strip()[:240]})
+                        if len(hits) >= limit:
+                            return False
         except OSError:
-            continue
-        for idx, line in enumerate(text_lines, start=1):
-            if idx % 500 == 0 and time.monotonic() >= deadline:
+            return True
+        return True
+
+    if search_root.is_file():
+        candidates = [search_root]
+        for fpath in candidates:
+            if not scan_file(fpath):
+                break
+        return hits
+
+    if not search_root.is_dir():
+        raise ValueError("path_prefix khong ton tai.")
+
+    for dirpath, dirnames, filenames in os.walk(search_root):
+        if time.monotonic() >= deadline:
+            return hits
+        current = Path(dirpath)
+        rel_dir = _rel_posix(current, base)
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if not _is_ignored_dir(f"{rel_dir}/{d}" if rel_dir else d, d, harness_prefixes)
+        )
+        for fname in sorted(filenames):
+            candidate = current / fname
+            if _is_blocked_file(candidate) or not fnmatch.fnmatch(fname, glob):
+                continue
+            if not scan_file(candidate):
                 return hits
-            matched = bool(compiled.search(line)) if compiled else (needle in (line if case_sensitive else line.lower()))
-            if matched:
-                hits.append({"file": rel, "line": idx, "text": line.strip()[:240]})
-                if len(hits) >= limit:
-                    return hits
     return hits
 
 
@@ -761,7 +927,7 @@ def _assert_diff_has_no_blocked(base: Path, ref: str, path_filter: str) -> None:
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 def git_audit(
-    root: str = "projects",
+    root: str = "",
     mode: str = "status",
     ref_spec: str = "HEAD~1..HEAD",
     path_filter: str = "src/",
@@ -792,6 +958,9 @@ def git_audit(
             # Git magic pathspec (:(glob), :(exclude), :/...) co the mo rong
             # pham vi ngoai du kien hoac lach kiem tra ten file.
             raise ValueError("path_filter khong duoc bat dau bang ':'.")
+        reason = _unsafe_rel_path_reason(clean_path)
+        if reason:
+            raise ValueError(f"path_filter bi tu choi: {reason}.")
         resolved_filter = (base / clean_path).resolve()
         if not resolved_filter.is_relative_to(base):
             raise ValueError("path_filter nam ngoai thu muc goc.")
@@ -895,9 +1064,30 @@ def submit_task_spec(title: str, content: str, project: str = "") -> dict:
     }
 
 
+def _warn_nested_roots() -> None:
+    """Canh bao khi 2 alias long nhau: se nhan doi ket qua find/search."""
+    try:
+        items = sorted(ALLOWED_DIRS.items())
+    except Exception:
+        return
+    for (alias_a, path_a), (alias_b, path_b) in itertools.combinations(items, 2):
+        try:
+            a = path_a.resolve()
+            b = path_b.resolve()
+        except OSError:
+            continue
+        if a == b:
+            print(f"[roots] CANH BAO: alias '{alias_a}' va '{alias_b}' tro cung mot thu muc.")
+        elif a.is_relative_to(b):
+            print(f"[roots] CANH BAO: '{alias_a}' nam trong '{alias_b}' (root long nhau).")
+        elif b.is_relative_to(a):
+            print(f"[roots] CANH BAO: '{alias_b}' nam trong '{alias_a}' (root long nhau).")
+
+
 if __name__ == "__main__":
     ALLOWED_DIRS["workspace"].mkdir(parents=True, exist_ok=True)
     _reload_user_roots()
+    _warn_nested_roots()
     secret_path = f"/mcp-{SECRET_TOKEN}"
     print("=" * 60)
     print(f"Server: {MCP_SERVER_NAME}")

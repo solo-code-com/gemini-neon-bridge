@@ -24,7 +24,9 @@ ROOTS_FILE = Path(
 ALIAS_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 # Trùng tên root mặc định trong readonly_mcp.ALLOWED_DIRS sẽ ghi đè cấu hình gốc.
-RESERVED_ALIASES = {"workspace", "projects"}
+# Chỉ còn "workspace" là built-in; mọi dự án (kể cả alias "projects") khai báo
+# qua roots.json.
+RESERVED_ALIASES = {"workspace"}
 
 
 MCP_DIR = Path(__file__).resolve().parent
