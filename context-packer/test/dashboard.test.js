@@ -97,6 +97,24 @@ test('D.4 readEnvLocal đọc file .env.local của mcp-server nếu có', () =>
   // Không assert nội dung: máy nào cũng có thể chưa tạo file.
 });
 
+test('D.3b clampLimit khong de NaN/am mo toang response', () => {
+  assert.strictEqual(dash.clampLimit('abc'), 80);
+  assert.strictEqual(dash.clampLimit('0'), 1);
+  assert.strictEqual(dash.clampLimit('-5'), 1);
+  assert.strictEqual(dash.clampLimit('9999'), 500);
+  assert.strictEqual(dash.clampLimit('7'), 7);
+});
+
+test('D.3c index.html khong co loi cu phap trong script inline', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
+    .map((m) => m[1]);
+  assert.ok(scripts.length > 0, 'phai tim thay script inline');
+  for (const code of scripts) {
+    assert.doesNotThrow(() => new Function(code));
+  }
+});
+
 test('D.4b envLocal parse bỏ dấu nháy và không đè process.env', () => {
   const { parseEnv, applyEnvLocal } = require('../modules/envLocal');
   assert.deepStrictEqual(parseEnv('A=1\n# comment\nB="hai ba"\nC=\'x y\'\n'), {
@@ -314,6 +332,28 @@ test('D.13 /api/logs lß╗ìc ─æ╞░ß╗úc theo level d├╣ ch╞░a 
     assert.ok(payload.records.every((r) => r.level === 'warn'));
   } finally {
     server.close();
+  }
+});
+
+test('D.13b /api/logs voi limit hong khong tra toan bo log', async () => {
+  const logDir = path.join(process.env.NEON_BRIDGE_HOME, 'logs');
+  fs.mkdirSync(logDir, { recursive: true });
+  const logFile = path.join(logDir, 'packer-2026-12-12.jsonl');
+  const lines = Array.from({ length: 200 }, (_, i) =>
+    JSON.stringify({ level: 'info', event: 'test', n: i }));
+  fs.writeFileSync(logFile, lines.join('\n') + '\n', 'utf8');
+
+  const { server, port } = await startServer();
+  try {
+    const bad = await request({ port, pathName: `/api/logs?token=${TOKEN}&limit=abc` });
+    assert.strictEqual(bad.status, 200);
+    assert.strictEqual(JSON.parse(bad.body).records.length, 80);
+
+    const small = await request({ port, pathName: `/api/logs?token=${TOKEN}&limit=7` });
+    assert.strictEqual(JSON.parse(small.body).records.length, 7);
+  } finally {
+    server.close();
+    fs.unlinkSync(logFile);
   }
 });
 

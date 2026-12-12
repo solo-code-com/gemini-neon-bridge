@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
-const { spawn, spawnSync, execFile } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const { REPO_ROOT, DATA_ROOT } = require('../modules/paths');
 const { loadEnvLocal, applyEnvLocal } = require('../modules/envLocal');
@@ -155,24 +155,39 @@ const PS_FOLDER_DIALOG = [
 
 function defaultBrowseFolder() {
   if (process.platform !== 'win32') {
-    throw httpError(501, 'Browse chi ho tro tren Windows; hay nhap duong dan thu cong.');
+    return Promise.reject(httpError(501, 'Browse chi ho tro tren Windows; hay nhap duong dan thu cong.'));
   }
 
-  const res = spawnSync(
-    'powershell',
-    ['-STA', '-NoProfile', '-Command', PS_FOLDER_DIALOG],
-    { encoding: 'utf8', timeout: 60_000, windowsHide: true }
-  );
-  if (res.error) throw httpError(500, `khong mo duoc hop thoai: ${res.error.message}`);
-  if (res.status !== 0) {
-    throw httpError(500, `hop thoai loi: ${String(res.stderr || '').trim().slice(0, 200)}`);
-  }
-  return String(res.stdout || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).pop() || '';
+  // execFile thay spawnSync: hop thoai co the mo toi 60 giay, chan event loop
+  // se lam dashboard treo ca trang trong luc cho.
+  return new Promise((resolve, reject) => {
+    execFile(
+      'powershell',
+      ['-STA', '-NoProfile', '-Command', PS_FOLDER_DIALOG],
+      { encoding: 'utf8', timeout: 60_000, windowsHide: true },
+      (err, stdout, stderr) => {
+        if (err) {
+          const detail = String(stderr || err.message || '').trim().slice(0, 200);
+          reject(httpError(500, `hop thoai loi: ${detail}`));
+          return;
+        }
+        resolve(String(stdout || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).pop() || '');
+      }
+    );
+  });
 }
 
 function tailLines(text, limit) {
   const lines = String(text || '').split(/\r?\n/).filter(Boolean);
   return lines.slice(Math.max(0, lines.length - limit));
+}
+
+// `?limit=abc` -> Number(...) = NaN -> slice(NaN) trả toàn bộ log. Kẹp về
+// khoảng hợp lệ để tham số hỏng không mở toang response.
+function clampLimit(raw, fallback = 80, max = 500) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(1, Math.trunc(n)));
 }
 
 function readTail(file, maxBytes) {
@@ -217,6 +232,7 @@ function latestLogFile() {
 function readLogs({ limit = 80, level = '', event = '' } = {}) {
   const file = latestLogFile();
   if (!file) return { file: null, records: [] };
+  const cap = clampLimit(limit);
   const raw = readTail(file, 512 * 1024);
   const records = [];
   for (const line of tailLines(raw, 4000)) {
@@ -227,7 +243,7 @@ function readLogs({ limit = 80, level = '', event = '' } = {}) {
       records.push(rec);
     } catch (_) { /* dòng hỏng thì bỏ */ }
   }
-  return { file, records: records.slice(Math.max(0, records.length - limit)) };
+  return { file, records: records.slice(Math.max(0, records.length - cap)) };
 }
 
 function portListening(port, timeoutMs = 400) {
@@ -716,7 +732,7 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
       }
 
       if (req.method === 'GET' && url.pathname === '/api/logs') {
-        const limit = Math.min(500, Number(url.searchParams.get('limit') || 80));
+        const limit = clampLimit(url.searchParams.get('limit'), 80, 500);
         json(200, readLogs({
           limit,
           level: url.searchParams.get('level') || '',
@@ -961,7 +977,12 @@ function createServer({ token, port = DEFAULT_PORT, openBrowser = false, browseF
 function main() {
   const args = process.argv.slice(2);
   const portArg = args.find((a) => a.startsWith('--port='));
-  const port = Number(portArg ? portArg.split('=')[1] : process.env.DASHBOARD_PORT || DEFAULT_PORT);
+  const rawPort = portArg ? portArg.split('=')[1] : process.env.DASHBOARD_PORT || DEFAULT_PORT;
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error(`[LOI] port khong hop le: ${rawPort}`);
+    process.exit(1);
+  }
   const noOpen = args.includes('--no-open');
 
   const token = crypto.randomBytes(24).toString('hex');
@@ -990,6 +1011,7 @@ module.exports = {
   isAllowedHost,
   tokenMatches,
   tailLines,
+  clampLimit,
   readLogs,
   readEnvLocal,
   rootsSummary,

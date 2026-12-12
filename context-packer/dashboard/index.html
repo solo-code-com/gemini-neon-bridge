@@ -668,8 +668,8 @@
     const label = row.querySelector('[data-acc-label]').value.trim();
     const quota = row.querySelector('[data-acc-quota]').value;
     const resetRaw = row.querySelector('[data-acc-reset]').value;
-    const resetAt = resetRaw ? new Date(resetRaw).toISOString() : '';
     try {
+      const resetAt = resetRaw ? new Date(resetRaw).toISOString() : '';
       await api('/api/accounts', {
         method: 'POST',
         body: JSON.stringify({ clientId, label, quota, resetAt })
