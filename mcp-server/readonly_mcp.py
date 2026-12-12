@@ -784,9 +784,8 @@ def list_symbols(root: str = "", rel_path: str = "", include_private_fn: bool = 
         for idx, line in enumerate(lines, start=1):
             m = py_re.match(line)
             if m:
-                indent = len(m.group(1))
                 kind = m.group(2)
-                if indent > 4 and kind == "def" and not include_private_fn:
+                if kind == "def" and not include_private_fn and m.group(3).startswith("_"):
                     continue
                 symbols.append({"line": idx, "kind": kind, "signature": line.strip().rstrip(":")[:160]})
     else:
@@ -960,7 +959,7 @@ def git_audit(
     root: str = "",
     mode: str = "status",
     ref_spec: str = "HEAD~1..HEAD",
-    path_filter: str = "src/",
+    path_filter: str = "",
     max_lines: int = 300,
 ) -> str:
     """Kiem toan Git chi-doc (whitelist an toan): status | log | diff | diff_stat."""

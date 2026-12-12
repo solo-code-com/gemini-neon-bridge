@@ -20,7 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE = os.environ.get("BASE", "https://mcp.starcraft.site").rstrip("/")
+BASE = os.environ.get("BASE", "https://mcp.example.com").rstrip("/")
 
 # Google là client duy nhất được allowlist cho redirect_uri; test chỉ đọc `code`
 # trong Location header nên không cần host thật.

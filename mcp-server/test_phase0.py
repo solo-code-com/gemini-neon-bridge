@@ -478,6 +478,52 @@ def test_find_files_tra_ve_posix_tren_windows(tmp_path, monkeypatch):
     assert "\\" not in found[0]
 
 
+def test_list_symbols_loc_private_theo_ten(tmp_path, monkeypatch):
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    (tmp_path / "mod.py").write_text(
+        "def public():\n"
+        "    pass\n\n"
+        "def _private():\n"
+        "    pass\n\n"
+        "class A:\n"
+        "    def method(self):\n"
+        "        pass\n\n"
+        "    def _hidden(self):\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+
+    all_names = [s["signature"] for s in _raw(m.list_symbols)(
+        root="workspace", rel_path="mod.py", include_private_fn=True
+    )["symbols"]]
+    assert any(n.startswith("def _private") for n in all_names)
+    assert any(n.startswith("def _hidden") for n in all_names)
+
+    public = [s["signature"] for s in _raw(m.list_symbols)(
+        root="workspace", rel_path="mod.py", include_private_fn=False
+    )["symbols"]]
+    assert any(n.startswith("def public") for n in public)
+    assert any(n.startswith("def method") for n in public)
+    assert not any(n.startswith("def _") for n in public)
+
+
+def test_git_audit_mac_dinh_khong_chi_loc_src(tmp_path, monkeypatch):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.test"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_text("one\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "init"], cwd=tmp_path, check=True)
+    (tmp_path / "docs" / "a.md").write_text("two\n", encoding="utf-8")
+
+    monkeypatch.setitem(m.ALLOWED_DIRS, "workspace", tmp_path)
+    out = _raw(m.git_audit)(root="workspace", mode="diff", ref_spec="")
+    assert "docs/a.md" in out
+
+
 # ------------------------- A3: UNC/device guard, blocklist, private key
 @pytest.mark.parametrize(
     "bad",

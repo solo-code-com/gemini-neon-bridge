@@ -6,6 +6,16 @@ cd /d "%~dp0"
 set "INTERACTIVE=1"
 if not "%~1"=="" set "INTERACTIVE=0"
 
+REM --- Nap mcp-server\.env.local (MCP_PORT, DASHBOARD_PORT, ...) ---
+set "MCP_PORT=8091"
+set "DASHBOARD_PORT=8099"
+if exist "%~dp0mcp-server\.env.local" (
+  for /f "usebackq tokens=1,* delims==" %%A in ("%~dp0mcp-server\.env.local") do (
+    set "_k=%%A"
+    if not "!_k:~0,1!"=="#" if not "%%B"=="" set "%%A=%%B"
+  )
+)
+
 REM Có thể gọi trực tiếp: MCP.bat start|stop|dashboard|roots|status|info|inbox|packer
 if /i "%~1"=="start" goto do_start
 if /i "%~1"=="stop" goto do_stop
@@ -25,8 +35,8 @@ call :probe
 echo ============================================================
 echo   SOLO-CODE-READLOCAL MCP
 echo ============================================================
-if "!MCP_UP!"=="1" (echo   [x] Dich vu doc ma nguon  :8091) else (echo   [ ] Dich vu doc ma nguon  :8091)
-if "!DASH_UP!"=="1" (echo   [x] Dashboard             :8099) else (echo   [ ] Dashboard             :8099)
+if "!MCP_UP!"=="1" (echo   [x] Dich vu doc ma nguon  :!MCP_PORT!) else (echo   [ ] Dich vu doc ma nguon  :!MCP_PORT!)
+if "!DASH_UP!"=="1" (echo   [x] Dashboard             :!DASHBOARD_PORT!) else (echo   [ ] Dashboard             :!DASHBOARD_PORT!)
 if "!TUN_UP!"=="1" (echo   [x] Duong truyen Cloudflare) else (echo   [ ] Duong truyen Cloudflare)
 echo.
 echo   1. Bat ket noi (MCP + tunnel)
@@ -58,16 +68,16 @@ goto menu
 
 :probe
 set "MCP_UP=0"
-for /f "tokens=*" %%L in ('netstat -ano ^| findstr /R /C:":8091 .*LISTENING"') do set "MCP_UP=1"
+for /f "tokens=*" %%L in ('netstat -ano ^| findstr /R /C:":!MCP_PORT! .*LISTENING"') do set "MCP_UP=1"
 set "DASH_UP=0"
-for /f "tokens=*" %%L in ('netstat -ano ^| findstr /R /C:":8099 .*LISTENING"') do set "DASH_UP=1"
+for /f "tokens=*" %%L in ('netstat -ano ^| findstr /R /C:":!DASHBOARD_PORT! .*LISTENING"') do set "DASH_UP=1"
 set "TUN_UP=0"
 tasklist /fi "imagename eq cloudflared.exe" 2>nul | find /i "cloudflared.exe" >nul && set "TUN_UP=1"
 exit /b 0
 
 :probe_dash
 set "DASH_UP=0"
-for /f "tokens=*" %%L in ('netstat -ano ^| findstr /R /C:":8099 .*LISTENING"') do set "DASH_UP=1"
+for /f "tokens=*" %%L in ('netstat -ano ^| findstr /R /C:":!DASHBOARD_PORT! .*LISTENING"') do set "DASH_UP=1"
 exit /b 0
 
 :get_public
@@ -100,7 +110,7 @@ call :get_public
 call :get_token
 echo.
 if defined PUB (echo Dia chi cho Gemini : !PUB!/mcp) else (echo Dia chi cho Gemini : chua cau hinh MCP_PUBLIC_HOST)
-if defined TOK (echo Dashboard          : http://127.0.0.1:8099/?token=!TOK!) else (echo Dashboard          : chua co token - mo Dashboard.bat mot lan)
+if defined TOK (echo Dashboard          : http://127.0.0.1:!DASHBOARD_PORT!/?token=!TOK!) else (echo Dashboard          : chua co token - mo Dashboard.bat mot lan)
 echo.
 if defined PUB (
   echo !PUB!/mcp | clip
@@ -163,7 +173,7 @@ if "!DASH_UP!"=="0" (
 :tab_ready
 call :get_token
 if defined TOK (
-  start "" "http://127.0.0.1:8099/?token=!TOK!&tab=!TAB!"
+  start "" "http://127.0.0.1:!DASHBOARD_PORT!/?token=!TOK!&tab=!TAB!"
 ) else (
   echo Chua co dashboard_token - hay mo Dashboard.bat mot lan.
 )

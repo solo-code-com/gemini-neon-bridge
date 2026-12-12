@@ -68,15 +68,16 @@ Luồng: Gemini Web → connector OAuth → MCP server → đọc file trong
 
 ### Bước 1 — Cấu hình thư mục được đọc
 
-Mở `mcp-server/readonly_mcp.py`, sửa `ALLOWED_DIRS` trỏ vào thư mục dự án cụ
-thể (đừng trỏ `C:\` hay `D:\`):
+Khai báo dự án trong `mcp-server/roots.json` (file gitignore, nạp lại nóng) hoặc
+dùng CLI:
 
-```python
-ALLOWED_DIRS: dict[str, Path] = {
-    "workspace": Path(__file__).parent / "workspace",
-    "projects": Path(r"F:\Project\MyApp"),
-}
+```powershell
+.\mcp-server\.venv\Scripts\python.exe mcp-server\manage_roots.py add myapp "F:\Project\MyApp"
 ```
+
+`workspace` là root built-in duy nhất. Mọi alias khác đến từ `roots.json`; tool
+không truyền `root` sẽ báo lỗi kèm danh sách alias. Không hardcode đường dẫn
+máy cá nhân vào `readonly_mcp.py`.
 
 ### Bước 2 — Cài môi trường
 
@@ -200,7 +201,7 @@ Prompt sinh ra bắt đầu bằng `@Solo-Code-ReadLocal ` và gồm: `git statu
 ### Dashboard
 
 Click **Dashboard.bat** (hoặc `cd context-packer && npm run start:dashboard`) →
-`http://127.0.0.1:8099`. Hai tab:
+`http://127.0.0.1:8099`. Ba tab:
 
 - **Quản trị MCP:** trạng thái server/tunnel/metadata/connector, Start–Stop,
   quản lý thư mục đọc, **gắn nhãn tài khoản Gemini + quota thủ công**, xem log JSONL.
@@ -251,7 +252,7 @@ Xem `skill/dialectic-review/SKILL.md` để biết quy trình 3 bước đầy �
 │   ├── modules/config.js  # MENTION + slug dùng chung
 │   ├── modules/PromptPacker.js
 │   ├── modules/LivingLedgerEngine.js
-│   ├── dashboard/         # web UI local (2 tab)
+│   ├── dashboard/         # web UI local (3 tab)
 │   └── test/              # packer + dashboard tests
 ├── skill/dialectic-review/SKILL.md
 ├── Start-MCP.bat  Stop-MCP.bat  Roots.bat  Dashboard.bat
@@ -319,11 +320,11 @@ Biến môi trường chính:
 Kiểm chứng:
 
 ```powershell
-.\.mcp-server\.venv\Scripts\python.exe -m pytest mcp-server\test_phase0.py mcp-server\test_roots.py mcp-server\test_oauth.py -q
+.\.mcp-server\.venv\Scripts\python.exe -m pytest mcp-server -q
 cd context-packer; npm run check; npm test
 ```
 
-Kỳ vọng: 62 passed + 1 skipped (test symlink cần quyền tạo symlink), 52 test
+Kỳ vọng: 149 passed + 2 skipped (test symlink cần quyền tạo symlink), 79 test
 Node pass.
 
 ---

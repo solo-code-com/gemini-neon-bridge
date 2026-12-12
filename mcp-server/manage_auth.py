@@ -112,7 +112,16 @@ def cleanup_state(
     return stats
 
 
-def _server_is_up(port: int = 8091) -> bool:
+def _mcp_port() -> int:
+    try:
+        return int(os.environ.get("MCP_PORT", "8091") or "8091")
+    except ValueError:
+        return 8091
+
+
+def _server_is_up(port: int | None = None) -> bool:
+    if port is None:
+        port = _mcp_port()
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.settimeout(0.4)
     try:
@@ -141,7 +150,7 @@ def cmd_list(args) -> int:
 
 def cmd_cleanup(args) -> int:
     if _server_is_up() and not args.force:
-        print("[LOI] MCP dang chay tren 8091 - dung server truoc khi cleanup.", file=sys.stderr)
+        print(f"[LOI] MCP dang chay tren {_mcp_port()} - dung server truoc khi cleanup.", file=sys.stderr)
         return 1
 
     state = load_state(Path(args.state))
@@ -179,7 +188,7 @@ def main(argv=None) -> int:
     p_clean.add_argument(
         "--keep-newest", type=int, default=None, help="chi giu N client moi nhat, xoa cac client cu hon"
     )
-    p_clean.add_argument("--force", action="store_true", help="chay ca khi MCP dang mo cong 8091")
+    p_clean.add_argument("--force", action="store_true", help=f"chay ca khi MCP dang mo cong {_mcp_port()}")
     p_clean.set_defaults(func=cmd_cleanup)
 
     args = parser.parse_args(argv)
